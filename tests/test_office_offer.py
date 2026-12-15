@@ -1,0 +1,94 @@
+"""Test reusable Turkish offer creation, numeric fidelity and host authorization."""
+
+from hashlib import sha256
+from importlib.util import find_spec
+from io import BytesIO
+import json
+from pathlib import Path
+import unittest
+from zipfile import ZipFile
+
+from genesis_hands.office import OfferProvider, WorkbenchProvider, fixture, offer_fixture
+
+
+HAS_OFFICE = all(find_spec(name) for name in ('reportlab', 'docx'))
+HAS_POPPLER = all(Path(f'/usr/bin/{name}').is_file() for name in ('pdftotext', 'pdftoppm'))
+
+
+def revised(inputs, *, quantity=5, price='22.10'):
+    data = json.loads(inputs['quote-data.json'])
+    data['items'][0]['quantity'] = quantity
+    data['items'][0]['unit_price'] = price
+    content = json.dumps(data, ensure_ascii=False).encode()
+    return {'quote-data.json': content}, {'source_revisions': {'quote-data.json': sha256(content).hexdigest()}}
+
+
+class OfficeAuthorizationTest(unittest.TestCase):
+    def test_workbench_host_can_lock_the_price(self):
+        inputs, params = fixture()
+        provider = WorkbenchProvider(approved_unit_price_usd=21)
+        with self.assertRaisesRegex(ValueError, 'host-approved'):
+            provider.render(inputs, params | {'approved_unit_price_usd': 22})
+        self.assertIn('offer-revised.docx', provider.render(inputs, params))
+
+    def test_offer_approval_is_bound_to_revision_and_item_prices(self):
+        inputs, params = offer_fixture()
+        changed, new_params = revised(inputs)
+        provider = OfferProvider(approved_unit_prices={'probe': '21.75', 'setup': '102.50'})
+        with self.assertRaisesRegex(ValueError, 'revision'):
+            provider.render(changed, params)
+        with self.assertRaisesRegex(ValueError, 'host-approved'):
+            provider.render(changed, new_params)
+
+    def test_invalid_decimal_and_unknown_params_fail_before_document_code(self):
+        inputs, params = offer_fixture()
+        changed, new_params = revised(inputs, price='21.777')
+        with self.assertRaises(ValueError):
+            OfferProvider().render(changed, new_params)
+        with self.assertRaises(ValueError):
+            OfferProvider().render(inputs, params | {'approved_unit_prices': {'probe': '1.00'}})
+
+
+@unittest.skipUnless(HAS_OFFICE and HAS_POPPLER, 'Office offer extra and Poppler are required')
+class ReusableOfferTest(unittest.TestCase):
+    def test_multi_item_turkish_decimal_offer_in_pdf_and_word(self):
+        from genesis_hands.office._documents import pdf_text
+
+        inputs, params = offer_fixture()
+        self.assertEqual((inputs, params), offer_fixture())
+        provider = OfferProvider()
+        a = provider.render(inputs, params)
+        self.assertEqual(a, provider.render(inputs, params))
+        self.assertEqual(set(a), {'teklif.pdf', 'teklif.docx'})
+        report = provider.verify(inputs, params, a)
+        self.assertTrue(report['pdf']['visible'])
+        self.assertTrue(report['word_text'])
+        self.assertEqual(report['total'], '270.25')
+        self.assertIn('Ölçüm probu', pdf_text(a['teklif.pdf']))
+        self.assertIn('270,25 TRY', pdf_text(a['teklif.pdf']))
+        with ZipFile(BytesIO(a['teklif.docx'])) as office:
+            document = office.read('word/document.xml').decode()
+            self.assertIn('Kurulum ve eğitim', document)
+            self.assertIn('270,25 TRY', document)
+
+    def test_different_quantity_and_decimal_price_change_both_formats(self):
+        inputs, params = revised(offer_fixture()[0])
+        provider = OfferProvider()
+        outputs = provider.render(inputs, params)
+        self.assertEqual(provider.verify(inputs, params, outputs)['total'], '315.50')
+        with self.assertRaises(ValueError):
+            provider.verify(inputs, params, outputs | {'teklif.docx': b'corrupt document'})
+
+    def test_wrapped_turkish_label_remains_verifiable(self):
+        original, _ = offer_fixture()
+        data = json.loads(original['quote-data.json'])
+        data['items'][0]['name'] = 'Yüksek duyarlıklı endüstriyel ölçüm probu ve taşıma kılıfı'
+        body = json.dumps(data, ensure_ascii=False).encode()
+        params = {'source_revisions': {'quote-data.json': sha256(body).hexdigest()}}
+        provider = OfferProvider()
+        inputs = {'quote-data.json': body}
+        self.assertTrue(provider.verify(inputs, params, provider.render(inputs, params))['pdf']['visible'])
+
+
+if __name__ == '__main__':
+    unittest.main()

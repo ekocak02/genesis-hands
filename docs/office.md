@@ -1,0 +1,51 @@
+# Office providers
+
+The office module returns document bytes to the caller. The action engine owns source and destination paths, trusted authorization, revision checks, writes, receipts, and recovery. These providers can also be called directly with synthetic data.
+
+## Reviewed WORKBENCH workbook
+
+```python
+from genesis_hands.office import WorkbenchProvider, fixture
+
+inputs, params = fixture()
+provider = WorkbenchProvider(approved_unit_price_usd=21)
+outputs = provider.render(inputs, params)
+verification = provider.verify(inputs, params, outputs)
+```
+
+`workbench.office` version `1` consumes `sales.xlsx`, `current-offer.pdf`, `web-before.html`, and `web-current.html`. Parameters are `target`, `approved_unit_price_usd`, and `source_revisions`. The target is `Sales!C42`. The amount is an integer in USD. `source_revisions` maps every input name to its SHA-256 hex digest. The trusted application can set the constructor price and independently bind it to the authorization used by the engine. A price or revision included in an action request can't grant authority.
+
+The fixture distinguishes the original workbook price, existing offer, two web observations, and the separately approved amount. The fixed surcharge is 4 USD. For an approved unit price of 21 USD, it changes C42 from 20 to 17, preserves `Sales!E42 = C42+4`, and updates the formula caches for E42, F42 and Audit!B2. It refreshes the affected point in the price chart. The calculation and audit expect 100 units and 2,100 USD for the example. Unaffected ZIP members retain equal uncompressed bytes. Unsupported or unmarked templates and requests to replace the E42 formula stop with `ValueError`.
+
+The five outputs are `sales.xlsx`, `offer-revised.pdf`, `offer-revised.docx`, `price-comparison.xlsx`, and `change-report.md`. Output names are relative logical keys in the target bundle. `sales.xlsx` can therefore be both an input name and a new file in a distinct output bundle. Verification reads formula text, cached values, chart points, unrelated sheet and package members, comparison observations, Word text, and PDF content. The strict templates are designed for this workflow. Other workbooks, arbitrary formulas, external links, macro-enabled packages, and foreign PDF or HTML layouts are outside this provider's supported input formats.
+
+`template_inputs(base=..., quantity=..., reference=..., earlier_web=..., current_web=...)` can create a new reviewed projection from authorized observations. Input values are validated integers. Hosts retain and pin the original source revisions separately when they derive these observations from other files. The projection does not add editing permission to an original workbook.
+
+## Reusable Turkish quotation
+
+```python
+from genesis_hands.office import OfferProvider, offer_fixture
+
+inputs, params = offer_fixture()
+provider = OfferProvider(approved_unit_prices={"probe": "21.75", "setup": "102.50"})
+outputs = provider.render(inputs, params)
+verification = provider.verify(inputs, params, outputs)
+```
+
+`office.offer` version `1` accepts one `quote-data.json` source with fields `quote_number`, `issued_on`, `issuer`, `recipient`, `currency`, and `items`. Dates use ISO `YYYY-MM-DD`. Currency is `TRY`, `USD`, or `EUR`. Each of one to eight items includes a unique lowercase `id`, a Turkish or Latin `name`, a positive integer `quantity`, and a nonnegative two-place decimal string as `unit_price`. The verification sum uses exact decimal multiplication. The prices in the sample yield 270.25 TRY.
+
+The parameter object contains `source_revisions`, with the exact SHA-256 of `quote-data.json`. Optional `approved_unit_prices` on the trusted constructor locks the whole set of item IDs and prices. Items and amounts in the request provide document data. Host approval and the constructor lock are the authorization layers. A document edit needs a new digest and the corresponding authorization.
+
+The outputs are `teklif.pdf` and `teklif.docx`. The PDF uses ReportLab, Turkish Unicode glyphs and a one-page item table. Word uses python-docx and an editable table. `pip install 'genesis-hands[documents]'` enables the optional Python libraries in an approved environment. The PDF generator expects local DejaVu Sans regular and bold fonts under `/usr/share/fonts/truetype/dejavu`. The provider returns a fixed-format bundle suitable for review and storage.
+
+## PDF checks and synthetic examples
+
+Both providers verify PDF text and independently inspect a Poppler page raster. WORKBENCH additionally compares the actual raster against the expected quotation and checks for visible ink on each required row. The tests include hidden white and clipped totals whose text still extracts. The reusable provider verifies the exact generated PDF objects and checks the amount region in the raster. Verification needs `/usr/bin/pdftotext` and `/usr/bin/pdftoppm`. The commands use stdin/stdout, a minimal environment and a bounded timeout. Missing tools or mismatched evidence raise `ValueError`.
+
+Run these commands from a source checkout. Each example creates a fresh directory after verification.
+
+```sh
+python -m examples.office_workbench workbench-synthetic
+python -m examples.office_workbench offer-synthetic --offer
+python -m unittest discover -s tests -p 'test_office*.py' -v
+```
