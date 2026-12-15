@@ -264,12 +264,9 @@ class OfferProvider:
     version = "1"
 
     def __init__(self, *, approved_unit_prices=None):
-        if approved_unit_prices is None:
-            self._prices = None
-            return
         require(type(approved_unit_prices) is dict and bool(approved_unit_prices)
                 and all(type(key) is str and IDENTIFIER.fullmatch(key) for key in approved_unit_prices),
-                "Invalid host-approved quotation price map")
+                "A valid host-approved quotation price map is required")
         self._prices = {key: _amount(value) for key, value in approved_unit_prices.items()}
 
     def _values(self, inputs, params):
@@ -281,9 +278,8 @@ class OfferProvider:
         require(type(params["source_revisions"]) is dict and params["source_revisions"] == {DATA_NAME: revision},
                 "Quotation source revision mismatch")
         quotation = _quote(_decode(body))
-        if self._prices is not None:
-            require({item.id: item.unit for item in quotation.items} == self._prices,
-                    "Quotation prices differ from the host-approved amounts")
+        require({item.id: item.unit for item in quotation.items} == self._prices,
+                "Quotation prices differ from the host-approved amounts")
         return quotation, revision
 
     def render(self, inputs: dict[str, bytes], params: dict) -> dict[str, bytes]:

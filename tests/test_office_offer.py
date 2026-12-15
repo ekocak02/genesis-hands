@@ -13,6 +13,7 @@ from genesis_hands.office import OfferProvider, WorkbenchProvider, fixture, offe
 
 HAS_OFFICE = all(find_spec(name) for name in ('reportlab', 'docx'))
 HAS_POPPLER = all(Path(f'/usr/bin/{name}').is_file() for name in ('pdftotext', 'pdftoppm'))
+APPROVED_PRICES = {'probe': '21.75', 'setup': '102.50'}
 
 
 def revised(inputs, *, quantity=5, price='22.10'):
@@ -24,6 +25,15 @@ def revised(inputs, *, quantity=5, price='22.10'):
 
 
 class OfficeAuthorizationTest(unittest.TestCase):
+    def test_both_providers_require_a_separate_host_price_at_construction(self):
+        for provider in (WorkbenchProvider, OfferProvider):
+            with self.subTest(provider=provider.name), self.assertRaisesRegex(ValueError, 'host-approved'):
+                provider()
+
+    def test_empty_offer_lock_grants_no_authority(self):
+        with self.assertRaisesRegex(ValueError, 'host-approved'):
+            OfferProvider(approved_unit_prices={})
+
     def test_workbench_host_can_lock_the_price(self):
         inputs, params = fixture()
         provider = WorkbenchProvider(approved_unit_price_usd=21)
@@ -34,7 +44,7 @@ class OfficeAuthorizationTest(unittest.TestCase):
     def test_offer_approval_is_bound_to_revision_and_item_prices(self):
         inputs, params = offer_fixture()
         changed, new_params = revised(inputs)
-        provider = OfferProvider(approved_unit_prices={'probe': '21.75', 'setup': '102.50'})
+        provider = OfferProvider(approved_unit_prices=APPROVED_PRICES)
         with self.assertRaisesRegex(ValueError, 'revision'):
             provider.render(changed, params)
         with self.assertRaisesRegex(ValueError, 'host-approved'):
@@ -43,10 +53,11 @@ class OfficeAuthorizationTest(unittest.TestCase):
     def test_invalid_decimal_and_unknown_params_fail_before_document_code(self):
         inputs, params = offer_fixture()
         changed, new_params = revised(inputs, price='21.777')
-        with self.assertRaises(ValueError):
-            OfferProvider().render(changed, new_params)
-        with self.assertRaises(ValueError):
-            OfferProvider().render(inputs, params | {'approved_unit_prices': {'probe': '1.00'}})
+        provider = OfferProvider(approved_unit_prices=APPROVED_PRICES)
+        with self.assertRaisesRegex(ValueError, 'canonical decimal'):
+            provider.render(changed, new_params)
+        with self.assertRaisesRegex(ValueError, 'Unexpected quotation parameters'):
+            provider.render(inputs, params | {'approved_unit_prices': {'probe': '1.00'}})
 
 
 @unittest.skipUnless(HAS_OFFICE and HAS_POPPLER, 'Office offer extra and Poppler are required')
@@ -56,7 +67,7 @@ class ReusableOfferTest(unittest.TestCase):
 
         inputs, params = offer_fixture()
         self.assertEqual((inputs, params), offer_fixture())
-        provider = OfferProvider()
+        provider = OfferProvider(approved_unit_prices=APPROVED_PRICES)
         a = provider.render(inputs, params)
         self.assertEqual(a, provider.render(inputs, params))
         self.assertEqual(set(a), {'teklif.pdf', 'teklif.docx'})
@@ -73,7 +84,7 @@ class ReusableOfferTest(unittest.TestCase):
 
     def test_different_quantity_and_decimal_price_change_both_formats(self):
         inputs, params = revised(offer_fixture()[0])
-        provider = OfferProvider()
+        provider = OfferProvider(approved_unit_prices=APPROVED_PRICES | {'probe': '22.10'})
         outputs = provider.render(inputs, params)
         self.assertEqual(provider.verify(inputs, params, outputs)['total'], '315.50')
         with self.assertRaises(ValueError):
@@ -85,7 +96,7 @@ class ReusableOfferTest(unittest.TestCase):
         data['items'][0]['name'] = 'Yüksek duyarlıklı endüstriyel ölçüm probu ve taşıma kılıfı'
         body = json.dumps(data, ensure_ascii=False).encode()
         params = {'source_revisions': {'quote-data.json': sha256(body).hexdigest()}}
-        provider = OfferProvider()
+        provider = OfferProvider(approved_unit_prices=APPROVED_PRICES)
         inputs = {'quote-data.json': body}
         self.assertTrue(provider.verify(inputs, params, provider.render(inputs, params))['pdf']['visible'])
 

@@ -63,14 +63,13 @@ class WorkbenchProvider:
     version = '1'
 
     def __init__(self, *, approved_unit_price_usd: int | None = None):
-        if approved_unit_price_usd is not None:
-            require(type(approved_unit_price_usd) is int and SURCHARGE <= approved_unit_price_usd <= 1_000_000 + SURCHARGE,
-                    "Invalid host-approved unit price")
+        require(type(approved_unit_price_usd) is int and SURCHARGE <= approved_unit_price_usd <= 1_000_000 + SURCHARGE,
+                "A valid host-approved unit price is required")
         self._approved_price = approved_unit_price_usd
 
     def _values(self, inputs, params):
         original, old, new, prices, revisions = _input_values(inputs, params)
-        require(self._approved_price is None or new.unit == self._approved_price, "Unit price differs from the host-approved amount")
+        require(new.unit == self._approved_price, "Unit price differs from the host-approved amount")
         return original, old, new, prices, revisions
 
     def render(self, inputs: dict[str, bytes], params: dict) -> dict[str, bytes]:

@@ -13,7 +13,7 @@ outputs = provider.render(inputs, params)
 verification = provider.verify(inputs, params, outputs)
 ```
 
-`workbench.office` version `1` consumes `sales.xlsx`, `current-offer.pdf`, `web-before.html`, and `web-current.html`. Parameters are `target`, `approved_unit_price_usd`, and `source_revisions`. The target is `Sales!C42`. The amount is an integer in USD. `source_revisions` maps every input name to its SHA-256 hex digest. The trusted application can set the constructor price and independently bind it to the authorization used by the engine. A price or revision included in an action request can't grant authority.
+`workbench.office` version `1` consumes `sales.xlsx`, `current-offer.pdf`, `web-before.html`, and `web-current.html`. Parameters are `target`, `approved_unit_price_usd`, and `source_revisions`. The target is `Sales!C42`. The amount is an integer in USD. `source_revisions` maps every input name to its SHA-256 hex digest. The trusted application must supply the constructor price from its approval policy. The provider requires the requested amount to match that independently approved price during both rendering and verification.
 
 The fixture distinguishes the original workbook price, existing offer, two web observations, and the separately approved amount. The fixed surcharge is 4 USD. For an approved unit price of 21 USD, it changes C42 from 20 to 17, preserves `Sales!E42 = C42+4`, and updates the formula caches for E42, F42 and Audit!B2. It refreshes the affected point in the price chart. The calculation and audit expect 100 units and 2,100 USD for the example. Unaffected ZIP members retain equal uncompressed bytes. Unsupported or unmarked templates and requests to replace the E42 formula stop with `ValueError`.
 
@@ -34,7 +34,7 @@ verification = provider.verify(inputs, params, outputs)
 
 `office.offer` version `1` accepts one `quote-data.json` source with fields `quote_number`, `issued_on`, `issuer`, `recipient`, `currency`, and `items`. Dates use ISO `YYYY-MM-DD`. Currency is `TRY`, `USD`, or `EUR`. Each of one to eight items includes a unique lowercase `id`, a Turkish or Latin `name`, a positive integer `quantity`, and a nonnegative two-place decimal string as `unit_price`. The verification sum uses exact decimal multiplication. The prices in the sample yield 270.25 TRY.
 
-The parameter object contains `source_revisions`, with the exact SHA-256 of `quote-data.json`. Optional `approved_unit_prices` on the trusted constructor locks the whole set of item IDs and prices. Items and amounts in the request provide document data. Host approval and the constructor lock are the authorization layers. A document edit needs a new digest and the corresponding authorization.
+The parameter object contains `source_revisions`, with the exact SHA-256 of `quote-data.json`. The trusted constructor requires a nonempty `approved_unit_prices` mapping for the whole set of item IDs and prices. Both rendering and verification require an exact match. A document edit needs a new digest and the corresponding authorization.
 
 The outputs are `teklif.pdf` and `teklif.docx`. The PDF uses ReportLab, Turkish Unicode glyphs and a one-page item table. Word uses python-docx and an editable table. `pip install 'genesis-hands[documents]'` enables the optional Python libraries in an approved environment. The PDF generator expects local DejaVu Sans regular and bold fonts under `/usr/share/fonts/truetype/dejavu`. The provider returns a fixed-format bundle suitable for review and storage.
 

@@ -32,7 +32,7 @@ def value(parts, member, address):
 class WorkbenchFilesTest(unittest.TestCase):
     def setUp(self):
         self.inputs, self.params = fixture()
-        self.provider = WorkbenchProvider()
+        self.provider = WorkbenchProvider(approved_unit_price_usd=21)
 
     def test_frozen_fixture_is_deterministic_and_publishable(self):
         self.assertEqual(fixture(), (self.inputs, self.params))
