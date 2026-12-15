@@ -16,9 +16,17 @@ Use the JSON CLI through the host's existing integration or the Python API. The 
 
 ## Apply and verify
 
+For a simple local write, use this request shape. Replace every example value with the authorized task values. Preserve the exact requested text, including punctuation. Use a workspace-relative path. Keep the operation key separate from the filename and from the verb.
+
+```json
+{"key":"arsiv-ornegi","operations":[{"op":"write","path":"ornek.txt","text":"Arşiv tamam."}]}
+```
+
+Send the request for preview. Only the host may apply a reviewed plan. For office work, use a provider with host-approved prices. Treat the absence of a price lock as a reason to stop.
+
 - Apply the reviewed plan once. After a lost response, check status using the original key. If effects cannot be reconciled, report uncertainty and stop. Never invent a new key to force a retry.
 - Read the result independently. For documents verify formulas, visible amounts, units, layout and unrelated content. For media verify actual content and timing. Report missing checks and conflicts.
-- Return a concise receipt with artifact locations, verified outcomes, changes, skipped items, unresolved effects and recovery options. Do not include raw sensitive content.
+- Return a concise receipt with artifact locations, verified outcomes, changes, skipped items, unresolved effects and recovery options. Do not include raw sensitive content. A visible output with `review`, `verification_failed` or `delivery_allowed: false` is on hold. Never present it as delivered.
 - Preview recovery separately and obtain approval. Preserve later user edits. If the recovery quota is full, stop and offer an archive plan. Never purge automatically.
 
 ## Rooms
