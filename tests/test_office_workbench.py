@@ -1,5 +1,6 @@
 """Acceptance checks for the released WORKBENCH document provider."""
 
+from copy import copy
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -11,7 +12,8 @@ from zipfile import ZipFile
 from genesis_hands.office import WorkbenchProvider, fixture
 
 
-NS = {'x': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+NS = {'x': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
+      'c': 'http://schemas.openxmlformats.org/drawingml/2006/chart'}
 SALES = 'xl/worksheets/sheet1.xml'
 AUDIT = 'xl/worksheets/sheet2.xml'
 CHART = 'xl/charts/chart1.xml'
@@ -91,6 +93,73 @@ class WorkbenchFilesTest(unittest.TestCase):
             self.provider.verify(self.inputs, self.params, output | {'sales.xlsx': self.inputs['sales.xlsx']})
         with self.assertRaises(ValueError):
             self.provider.verify(self.inputs, self.params, output | {'change-report.md': b'fake'})
+
+    def _change_workbook_fragment(self, output, member, old_fragment, new_fragment):
+        original = output['sales.xlsx']
+        before = zip_parts(original)
+        self.assertEqual(before[member].count(old_fragment), 1)
+        self.assertNotEqual(old_fragment, new_fragment)
+        prefix, _, suffix = before[member].partition(old_fragment)
+        with ZipFile(BytesIO(original)) as archive, BytesIO() as buffer:
+            with ZipFile(buffer, 'w') as revised:
+                revised.comment = archive.comment
+                for entry in archive.infolist():
+                    part = prefix + new_fragment + suffix if entry.filename == member else archive.read(entry)
+                    revised.writestr(copy(entry), part)
+            changed = buffer.getvalue()
+        after = zip_parts(changed)
+        self.assertEqual(before.keys(), after.keys())
+        self.assertEqual({name for name in before if before[name] != after[name]}, {member})
+        self.assertEqual(after[member][:len(prefix)], prefix)
+        self.assertEqual(after[member][len(prefix) + len(new_fragment):], suffix)
+        self.assertEqual(value(after, SALES, 'C42'), (None, '17'))
+        return after, output | {'sales.xlsx': changed}
+
+    def test_formula_mutations_with_correct_cached_values_are_rejected(self):
+        output = self.provider.render(self.inputs, self.params)
+        cases = (
+            (SALES, 'E42', b'<f>C42+4</f><v>21</v>', b'<f>C42+5</f><v>21</v>', ('C42+5', '21')),
+            (SALES, 'F42', b'<f>D42*E42</f><v>2100</v>', b'<f>D42+E42</f><v>2100</v>', ('D42+E42', '2100')),
+            (AUDIT, 'B2', b'<f>Sales!F42</f><v>2100</v>', b'<f>Sales!F43</f><v>2100</v>', ('Sales!F43', '2100')),
+            (SALES, 'E42', b'<f>C42+4</f><v>21</v>', b'<v>21</v>', (None, '21')),
+        )
+        for member, cell, old, new, expected in cases:
+            with self.subTest(member=member, cell=cell, result=expected):
+                parts, changed = self._change_workbook_fragment(output, member, old, new)
+                self.assertEqual(value(parts, member, cell), expected)
+                with self.assertRaisesRegex(ValueError, 'Sales workbook values or structure'):
+                    self.provider.verify(self.inputs, self.params, changed)
+
+    def test_stale_cell_caches_with_correct_formulas_are_rejected(self):
+        output = self.provider.render(self.inputs, self.params)
+        original_parts = zip_parts(self.inputs['sales.xlsx'])
+        cases = (
+            (SALES, 'E42', 'C42+4', '21', '24'),
+            (SALES, 'F42', 'D42*E42', '2100', '2400'),
+            (AUDIT, 'B2', 'Sales!F42', '2100', '2400'),
+        )
+        for member, cell, formula, correct, stale in cases:
+            with self.subTest(member=member, cell=cell):
+                self.assertEqual(value(original_parts, member, cell), (formula, stale))
+                old = f'<f>{formula}</f><v>{correct}</v>'.encode()
+                new = f'<f>{formula}</f><v>{stale}</v>'.encode()
+                parts, changed = self._change_workbook_fragment(output, member, old, new)
+                self.assertEqual(value(parts, member, cell), (formula, stale))
+                with self.assertRaisesRegex(ValueError, 'Sales workbook values or structure'):
+                    self.provider.verify(self.inputs, self.params, changed)
+
+    def test_stale_chart_cache_with_correct_source_reference_is_rejected(self):
+        output = self.provider.render(self.inputs, self.params)
+        old = b'<c:pt idx="0"><c:v>21</c:v></c:pt>'
+        stale = b'<c:pt idx="0"><c:v>24</c:v></c:pt>'
+        self.assertIn(stale, zip_parts(self.inputs['sales.xlsx'])[CHART])
+        parts, changed = self._change_workbook_fragment(output, CHART, old, stale)
+        chart = ET.fromstring(parts[CHART])
+        self.assertEqual(chart.findtext('.//c:val/c:numRef/c:f', namespaces=NS), 'Sales!$E$42:$E$43')
+        self.assertEqual(chart.findtext('.//c:numCache/c:pt[@idx="0"]/c:v', namespaces=NS), '24')
+        self.assertEqual(chart.findtext('.//c:numCache/c:pt[@idx="1"]/c:v', namespaces=NS), '7')
+        with self.assertRaisesRegex(ValueError, 'Sales workbook values or structure'):
+            self.provider.verify(self.inputs, self.params, changed)
 
     @unittest.skipUnless(HAS_POPPLER, 'Poppler text and raster tools are required for this proof')
     def test_white_or_clipped_total_is_rejected_even_when_text_extracts(self):
