@@ -6,6 +6,14 @@ The Python core and JSON CLI work without a model, network service, Cortex or Se
 
 ## Try a local operation
 
+Use this checkout directly or install a reviewed wheel in your own virtual environment. The wheel contains the library, CLI, agent guide and Workshop demo. Other examples below use the source checkout.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install --no-index /path/to/genesis_hands-0.1.0-py3-none-any.whl
+.venv/bin/genesis-hands catalog </dev/null
+```
+
 From this checkout, list the provider catalog. Discovery alone grants no permission.
 
 ```sh
@@ -53,12 +61,25 @@ A host calling the CLI supplies an absolute policy file with an existing workspa
 
 The host supplies `--host-config` for workspace operations. Restrict an agent to request data. Giving it arbitrary command-line arguments, policy files or unmediated shell access lets it act with the host's authority. The plan contains input values and may contain private data. Keep it out of logs.
 
+For a first CLI round trip, run these commands from the checkout. The example leaves a new temporary directory for inspection. It only grants new-file creation inside that directory's workspace.
+
+```sh
+demo=$(mktemp -d)
+mkdir "$demo/work"
+printf '{"root":"%s/work","allow_new":true,"providers":[]}\n' "$demo" > "$demo/host.json"
+printf '%s\n' '{"key":"sample-1","operations":[{"op":"write","path":"hello.txt","text":"Hello"}]}' |
+  python3 -m genesis_hands preview --host-config "$demo/host.json" > "$demo/plan.json"
+python3 -m genesis_hands apply --host-config "$demo/host.json" < "$demo/plan.json"
+printf '%s\n' '{"key":"sample-1"}' | python3 -m genesis_hands status --host-config "$demo/host.json"
+cat "$demo/work/hello.txt"
+```
+
 Changes to originals and moves require a new host decision on the full diff. Enable `allow_originals` only within the authorized scope. Pass the reviewed digest through the trusted `--confirm` argument or Python `confirm` parameter. A digest identifies a plan. The trusted caller supplies authority. A different provider, policy or input revision requires a new preview.
 
 ## Verification and recovery
 
 - Reserve one key per logical operation. Check status after a lost response. Reconcile uncertain effects before taking further action.
-- A generated bundle is prepared inside the workspace and published under a fresh name. Failed verification must stop delivery. A local SQLite record cannot make a remote service transactional.
+- A generated bundle is checked before publication and reread afterwards. If the second check fails, the directory may already be visible. Only release it to consumers after a verified completion receipt. Inspect unresolved outputs before recovery. A local SQLite record cannot make a remote service transactional.
 - Keep the private `.hands` directory with the workspace. It holds the journal and local recovery data, which can include earlier file contents. Respect the recovery quota. Archive deliberately when full.
 - Inspect the recovery preview before approving it. A subsequent user edit can make an item ineligible. Check failed and unchanged counts even when some changes succeeded.
 - Use a private workspace with cooperative writers. Independent programs editing the same paths can race filesystem operations. Prefer a new output bundle whenever exclusive access is unavailable.
@@ -69,11 +90,11 @@ Install only the extras required by your host from a reviewed checkout. The base
 
 | Area | Entry point | Scope |
 |---|---|---|
-| Files | `genesis_hands.core.Engine` | Scoped writes, copy, rename, archive, status and recovery |
-| Documents | `genesis_hands.office` | WORKBENCH template with independent text and rendered PDF checks using Poppler. The documents extra provides additional authoring libraries. |
+| Files | [Engine](docs/core.md) and [folder organizer](docs/organize.md) | Scoped writes, copy, rename, archive, status and recovery |
+| Documents | [Office](docs/office.md) and [Glassbox to WORKBENCH](docs/glassbox.md) | Reviewed template with independent text and rendered PDF checks using Poppler. The documents extra enables multi-item quotations. |
 | Data and media | [Providers](docs/media.md) | Order transformation, PNG, audio, video frames and timed subtitles. The media extra supplies PyAV and Pillow. |
 | Web | [Drafts](docs/web.md) | Loopback fixture, API and optional Playwright browser. No live accounts. |
-| Workshop | `genesis_hands.workshop` | Catalog, pinned providers, workflows and isolated candidate trials |
+| Workshop | [Workshop](docs/workshop.md) | Catalog, pinned providers, workflows and isolated candidate trials |
 | Desktop | `genesis_hands.rooms` | Separate local graphical rooms, terminal, observation and control transfer |
 
 A provider must be tested for the specific operation and document features. A successful template edit does not guarantee preservation of arbitrary office files. Use [the agent guide](SKILL.md) when integrating with an assistant.

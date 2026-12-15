@@ -183,9 +183,11 @@ class Core(unittest.TestCase):
                 self.assertFalse((self.root / name).exists())
 
     def test_recover_stages_and_no_resend(self):
-        for tag in ("intent", "ready", "published", "completed"):
+        for tag in ("intent", "ready", "renamed", "published", "completed"):
             p = self.engine.preview(dict(self.request, target=tag, key=tag))
             self.crash(tag, p)
+            if tag == "renamed":
+                self.assertEqual(self.host().status(tag)["status"], "review")
             self.provider.render = lambda *_: self.fail("second render")
             if tag == "intent":
                 with self.assertRaises(HandsError):
@@ -331,3 +333,63 @@ class Core(unittest.TestCase):
         with self.assertRaises(HandsError):
             e.preview_undo("demo")
         self.assertEqual(self.source.read_bytes(), b"secret-data")
+
+    def test_failed_delivery_is_visible_but_not_accepted(self):
+        attempts = []
+        def verify(*args):
+            attempts.append("verify")
+            if len(attempts) == 3:
+                raise ValueError("do not log this content")
+            return {"ok": len(attempts) != 2}
+        self.provider.verify = verify
+        plan = self.engine.preview(self.request)
+        target = self.root / "new"
+        with self.assertRaises(HandsError) as error:
+            self.engine.apply(plan)
+        self.assertEqual(error.exception.code, "verify_failed")
+        first = target.stat().st_ino
+        self.provider.render = lambda *_: self.fail("second render")
+        for i in range(2):
+            if i:
+                with self.assertRaisesRegex(HandsError, "verify_failed"):
+                    self.host().apply(plan)
+            status = self.host().status("demo")
+            self.assertEqual(status["status"], "verification_failed")
+            self.assertFalse(status["delivery_allowed"])
+            self.assertNotIn("do not log", json.dumps(status))
+            self.assertTrue((target / "result.txt").is_file())
+            with self.assertRaises(HandsError):
+                self.host().preview_undo("demo")
+        self.assertEqual(self.host().apply(plan)["status"], "completed")
+        self.assertEqual(self.host().status("demo")["status"], "completed")
+        self.assertEqual(len(attempts), 4)
+        self.assertEqual(first, target.stat().st_ino)
+
+    def test_failed_verification_keeps_later_edits_and_missing_packages(self):
+        for missing in (False, True):
+            name = "bundle" + str(missing)
+            target = self.root / name
+            self.provider.verify = lambda *_: {"ok": not target.exists()}
+            p = self.engine.preview(dict(self.request, key=name, target=name))
+            with self.assertRaises(HandsError):
+                self.engine.apply(p)
+            self.assertEqual(self.engine.status(name)["status"], "verification_failed")
+            (target / "result.txt").write_text("later")
+            preserved = target
+            if missing:
+                preserved = self.root / "moved"
+                target.rename(preserved)
+            with patch.object(self.provider, "render", side_effect=AssertionError("second render")):
+                with self.assertRaises(HandsError):
+                    self.host().apply(p)
+            self.assertEqual(target.exists(), not missing)
+            self.assertEqual((preserved / "result.txt").read_text(), "later")
+            self.assertFalse(self.host().status(name)["delivery_allowed"])
+
+    def test_interrupted_verification_requires_review(self):
+        p = self.engine.preview(self.request)
+        self.crash("published", p)
+        self.assertEqual(self.host().status("demo")["status"], "review")
+        self.assertFalse(self.host().status("demo")["delivery_allowed"])
+        self.provider.render = lambda *_: self.fail("no second effect")
+        self.assertEqual(self.host().apply(p)["status"], "completed")

@@ -47,7 +47,10 @@ def _counts(total, unchanged=0, failed=0):
 
 def _summary(job):
     keys = ("key", "status", "approval", "target", "outputs", "changes", "provider", "version")
-    return {k: job[k] for k in keys if k in job}
+    summary = {k: job[k] for k in keys if k in job}
+    if job["status"] in ("review", "verification_failed"):
+        summary["delivery_allowed"] = False
+    return summary
 
 
 def _assert_verified(provider, inputs, params, outputs):
@@ -150,6 +153,10 @@ class Engine:
         with session(self.root) as db:
             job = find(db, _key(key))
             require(job is not None, "missing")
+            # A crash can occur between the namespace change and SQLite commit.
+            if job["status"] == "ready" and "manifest" in job:
+                if not exists(self.root / ".hands" / job["work"] / "package"):
+                    job["status"] = "review"
             return _summary(job)
 
     @_checked
@@ -177,7 +184,8 @@ class Engine:
                 job = find(db, key)
                 if job:
                     require(job["approval"] == approval, "key_conflict")
-                    require(job["status"] in ("ready", "completed"), "unknown")
+                    require(job["status"] in ("ready", "completed") or
+                            ("manifest" in job and job["status"] in ("review", "verification_failed")), "unknown")
                 else:
                     require(self._describe(plan["request"]) == plan, "stale")
                     job = {k: v for k, v in plan.items() if k != "request"}
@@ -200,7 +208,7 @@ class Engine:
                 if "diff" in job:
                     verification = self._commit_files(job, work)
                 else:
-                    verification = self._publish(plan, job, work)
+                    verification = self._publish(db, plan, job, work)
                 if job["status"] != "completed":
                     record(db, job, "completed")
                     _point("completed")
@@ -234,7 +242,7 @@ class Engine:
         job["manifest"] = manifest
         job["outputs"] = {name: digest(data) for name, data in reread.items()}
 
-    def _publish(self, plan, job, work):
+    def _publish(self, db, plan, job, work):
         req = plan["request"]
         provider = self._provider(job["provider"])
         inputs, versions = self._inputs(req)
@@ -246,12 +254,21 @@ class Engine:
             require(inventory(stage)[0] == job["manifest"], "stale")
             require(self._policy() == job["policy"], "stale")
             move(stage, target, right_parent=job["parent"], before=job["manifest"]["directory"])
+            _point("renamed")
+        if job["status"] == "ready":
+            record(db, job, "review")
             _point("published")
         require(exists(target), "unknown")
         actual, outputs = inventory(target)
         require(actual == job["manifest"], "unknown")
-        verification = _assert_verified(provider, inputs, req["params"], outputs)
-        require(inventory(target)[0] == actual and self._inputs(req)[1] == versions, "stale")
+        try:
+            verification = _assert_verified(provider, inputs, req["params"], outputs)
+            require(inventory(target)[0] == actual and self._inputs(req)[1] == versions, "stale")
+        except Exception:
+            # Keep the visible object. Retry only inspection of the same manifest.
+            job.pop("changes", None)
+            record(db, job, "verification_failed")
+            raise HandsError("verify_failed") from None
         job["changes"] = _counts(len(outputs))
         return verification
 
