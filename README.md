@@ -6,11 +6,19 @@ The Python core and JSON CLI work without a model, network service, Cortex or Se
 
 ## Try a local operation
 
-Use this checkout directly or install a reviewed wheel in your own virtual environment. The wheel contains the library, CLI, agent guide and Workshop demo. Other examples below use the source checkout.
+Use this checkout directly or install a reviewed wheel in your own virtual environment. The wheel contains the library, CLI, agent guide and Workshop demo. Other examples below use the source checkout. Use a fresh directory and Python with `venv` and `ensurepip` available.
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install --no-index /path/to/genesis_hands-0.1.0-py3-none-any.whl
+.venv/bin/genesis-hands catalog </dev/null
+```
+
+If your Python distribution omits `ensurepip` and you have uv, use this offline route with a local Python executable.
+
+```sh
+uv venv --offline --python /usr/bin/python3 .venv
+uv pip install --offline --no-deps --python .venv/bin/python /path/to/genesis_hands-0.1.0-py3-none-any.whl
 .venv/bin/genesis-hands catalog </dev/null
 ```
 
@@ -95,7 +103,7 @@ Install only the extras required by your host from a reviewed checkout. The base
 | Data and media | [Providers](docs/media.md) | Order transformation, PNG, audio, video frames and timed subtitles. The media extra supplies PyAV and Pillow. |
 | Web | [Drafts](docs/web.md) | Loopback fixture, API and optional Playwright browser. No live accounts. |
 | Workshop | [Workshop](docs/workshop.md) | Catalog, pinned providers, workflows and isolated candidate trials |
-| Desktop | `genesis_hands.rooms` | Separate local graphical rooms, terminal, observation and control transfer |
+| Desktop | [Local rooms](docs/rooms.md) and [minimal VM](docs/minivm.md) | Separate graphical sessions, terminals, observation and control transfer |
 
 A provider must be tested for the specific operation and document features. A successful template edit does not guarantee preservation of arbitrary office files. Use [the agent guide](SKILL.md) when integrating with an assistant.
 
@@ -106,5 +114,7 @@ python3 -m unittest discover -s tests -v
 ```
 
 Review skipped tests separately. Optional desktop, browser and media checks require local runtimes. No examples require personal files or a signed-in profile.
+
+The [benchmark](benchmarks/README.md) compares direct execution and HANDS with the same verification workload. When isolating Poppler on Linux, expose the matching system font cache read-only alongside the system fonts and configuration. A missing cache can lead to repeated font scans in every rendering process.
 
 [MIT license](LICENSE)
