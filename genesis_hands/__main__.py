@@ -63,6 +63,16 @@ def _candidate(request, policy, path):
     return test_candidate(path, rows, allow=True)
 
 
+def _operation_request(command, payload):
+    if command == "preview":
+        return payload
+    if command == "apply" and payload.get("action") == "apply":
+        request = payload.get("request")
+        if type(request) is dict:
+            return request
+    return {}
+
+
 def _run(args, request, policy):
     if args.command == "catalog":
         require(request.keys() <= {"capability"}, "invalid_request", "Invalid catalog query.")
@@ -72,7 +82,11 @@ def _run(args, request, policy):
         return _candidate(request, policy, args.candidate)
     settings = {key: policy[key] for key in ("allow_new", "allow_originals", "permission_version", "quota_bytes")
                 if key in policy}
-    providers = activate(policy) if args.command in ("preview", "apply") else ()
+    operation = _operation_request(args.command, request)
+    providers = ()
+    if "operations" not in operation and "provider" in operation:
+        require(type(operation["provider"]) is str, "invalid_request", "A provider name must be a string.")
+        providers = activate(policy, requested=operation["provider"])
     engine = Engine(policy["root"], providers=providers, **settings)
     if args.command == "preview":
         return engine.preview(request)

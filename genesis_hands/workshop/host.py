@@ -47,6 +47,7 @@ _BUILTINS = {
 }
 _POLICY_FIELDS = {"root", "providers", "provider_options", "provider_pins", "workflows", "allow_new",
                   "allow_originals", "permission_version", "quota_bytes", "allow_candidate_tests"}
+_PRICE_OPTIONS = {"workbench.office": "approved_unit_price_usd", "office.offer": "approved_unit_prices"}
 
 
 def _artifacts(spec, options):
@@ -104,23 +105,19 @@ def read_policy(value):
     return value
 
 
-def _descriptors(policy):
-    rows = []
-    configured = set(policy.get("providers", ()))
-    for name, spec in _BUILTINS.items():
-        options = policy.get("provider_options", {}).get(name, {})
-        artifact = _artifacts(spec, options)
-        row = Tool(spec.capability, name, spec.version, sha256(artifact).hexdigest(), state="reviewed",
-                   targets=spec.targets, effects=spec.effects,
-                   recovery="unknown" if "external" in spec.effects else "reversible")
-        rows.append((row, artifact, spec, options, name in configured))
-    return rows
+def _descriptor(spec, options):
+    artifact = _artifacts(spec, options)
+    row = Tool(spec.capability, spec.name, spec.version, sha256(artifact).hexdigest(), state="reviewed",
+               targets=spec.targets, effects=spec.effects,
+               recovery="unknown" if "external" in spec.effects else "reversible")
+    return row, artifact
 
 
 def list_tools(policy, capability):
     """Metadata and policy declarations only. Listing does not import providers."""
-    rows = _descriptors(policy)
-    report = Catalog(row for row, *rest in rows).discover(capability)
+    options = policy.get("provider_options", {})
+    rows = (_descriptor(spec, options.get(spec.name, {}))[0] for spec in _BUILTINS.values())
+    report = Catalog(rows).discover(capability)
     granted = set(policy.get("providers", ()))
     for row in report["tools"]:
         row["host_selected"] = row["provider"] in granted
@@ -128,11 +125,41 @@ def list_tools(policy, capability):
     return report
 
 
-def activate(policy):
+def _selection(policy, requested):
+    configured = policy.get("providers", ())
+    workflows = policy.get("workflows", ())
+    if requested is not None:
+        require(type(requested) is str, "invalid_request", "A provider name must be a string.")
+        workflows = [row for row in workflows if type(row) is dict and row.get("name") == requested]
+    names = set()
+    needed = set(configured) if requested is None else {requested} & set(configured)
+    for workflow in workflows:
+        name = workflow.get("name") if type(workflow) is dict else None
+        require(type(name) is str and name not in _BUILTINS and name not in names, "invalid_workflow",
+                "Workflow names must be unique and distinct from built-in providers.")
+        names.add(name)
+        steps = workflow.get("steps")
+        require(type(steps) is list and 1 <= len(steps) <= 32 and all(
+            type(step) is dict and type(step.get("provider")) is str for step in steps
+        ), "invalid_workflow", "Invalid workflow step providers.")
+        required = {step["provider"] for step in steps}
+        require(required <= set(configured), "provider_unavailable", "A workflow step has no host-selected provider.")
+        needed.update(required)
+    return [name for name in configured if name in needed], workflows
+
+
+def activate(policy, *, requested=None):
+    """Load one host-selected provider and its workflow dependencies, or all for a trusted caller."""
+    names, workflows = _selection(policy, requested)
     records = []
-    for row, artifact, spec, options, selected in _descriptors(policy):
-        if not selected:
-            continue
+    for name in names:
+        spec = _BUILTINS[name]
+        options = policy.get("provider_options", {}).get(name, {})
+        if name in _PRICE_OPTIONS:
+            price_option = _PRICE_OPTIONS[name]
+            require(price_option in options and bool(options[price_option]), "price_approval_required",
+                    "The host policy must explicitly approve prices for this quotation provider.")
+        row, artifact = _descriptor(spec, options)
         pinned = policy.get("provider_pins", {}).get(spec.name)
         require(pinned is None or pinned == row.artifact_sha256, "provider_changed",
                 "A selected provider differs from its host artifact pin.")
@@ -145,4 +172,4 @@ def activate(policy):
     catalog = Catalog(row for row, _, _ in records)
     for row, provider, artifact in records:
         catalog.activate(row.key, provider, artifact=artifact, grants={row.pin})
-    return (*catalog.providers(), *(build_workflow(row, catalog) for row in policy.get("workflows", ())))
+    return (*catalog.providers(), *(build_workflow(row, catalog) for row in workflows))

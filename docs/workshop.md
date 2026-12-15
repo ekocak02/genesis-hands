@@ -21,6 +21,23 @@ printf '%s\n' '{"capability":"data.orders"}' |
 
 The host file may set `quota_bytes` and opt into `allow_candidate_tests`. Built-in constructor settings belong in `provider_options`. For example, the host supplies a loopback `origin` and a trusted Chromium executable for `web-playwright-draft`. The host can pin each selected built-in's catalog artifact digest in `provider_pins` for deployments where the source and configuration must stay fixed. Effective provider versions also bind the loaded provider version. Review a new preview whenever the provider or its configuration changes.
 
+The CLI loads the provider named by the operation. A workflow loads and checks every provider named by its steps. Plain file operations and recovery use the core directly. An absent optional provider fails the operation that requires it and leaves other operations available.
+
+## Authorize quotation prices
+
+The trusted host must set prices separately for either Office quotation provider, even when the result is a new output bundle. The selected provider checks that exact price decision against the quotation before it renders. Supply the price in the host file under the exact provider name.
+
+```json
+{
+  "provider_options": {
+    "workbench.office": {"approved_unit_price_usd": 21},
+    "office.offer": {"approved_unit_prices": {"probe": "21.75", "setup": "102.50"}}
+  }
+}
+```
+
+These examples assume the host also lists the corresponding names in `providers`. The WORKBENCH integer in request parameters is the proposed amount. The offer's decimal amounts come from its input file. The preview and apply commands report `price_approval_required` if the selected provider lacks the relevant host price setting. A changed host price requires a new preview.
+
 ## Apply a reviewed plan
 
 ```sh

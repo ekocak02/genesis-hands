@@ -7,9 +7,11 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from genesis_hands.workshop import Catalog, Tool, WorkshopError, build_workflow, discover_entry_points
 from genesis_hands.workshop import test_candidate as run_candidate
+from genesis_hands.__main__ import _run
 
 
 class Copy:
@@ -38,6 +40,83 @@ def copied(catalog):
 
 
 class WorkshopTests(unittest.TestCase):
+    def test_cli_requires_host_price_authority_for_both_office_providers(self):
+        from genesis_hands.office import fixture, offer_fixture
+
+        with TemporaryDirectory() as root:
+            root = Path(root).resolve()
+            workspace = root / "workspace"
+            workspace.mkdir()
+            policy = root / "host.json"
+            cases = (
+                ("workbench.office", fixture, {"approved_unit_price_usd": 21}),
+                ("office.offer", offer_fixture, {"approved_unit_prices": {"probe": "21.75", "setup": "102.50"}}),
+            )
+            for provider, make_fixture, approval in cases:
+                with self.subTest(provider=provider):
+                    inputs, params = make_fixture()
+                    for name, body in inputs.items():
+                        (workspace / name).write_bytes(body)
+                    request = {"key": "price", "provider": provider, "target": "offer",
+                               "inputs": {name: name for name in inputs}, "params": params}
+                    host = {"root": str(workspace), "providers": [provider], "allow_new": True}
+
+                    def call(command, payload):
+                        result = subprocess.run(
+                            [sys.executable, "-B", "-m", "genesis_hands", command, "--host-config", str(policy)],
+                            input=json.dumps(payload), text=True, capture_output=True, check=False, timeout=10)
+                        return result.returncode, json.loads(result.stdout)
+
+                    policy.write_text(json.dumps(host))
+                    status, denied = call("preview", request)
+                    self.assertNotEqual(status, 0, denied)
+                    self.assertEqual(denied["error"]["code"], "price_approval_required")
+                    policy.write_text(json.dumps(host | {"provider_options": {provider: approval}}))
+                    status, preview = call("preview", request)
+                    self.assertEqual(status, 0, preview)
+                    policy.write_text(json.dumps(host))
+                    status, denied = call("apply", preview)
+                    self.assertNotEqual(status, 0, denied)
+                    self.assertEqual(denied["error"]["code"], "price_approval_required")
+                    self.assertFalse((workspace / "offer").exists())
+
+    def test_cli_loads_only_the_requested_provider_or_all_steps_of_the_requested_workflow(self):
+        from importlib import import_module
+
+        with TemporaryDirectory() as root:
+            root = Path(root).resolve()
+            (root / "clip.wav").write_bytes(b"synthetic")
+            policy = {"root": str(root), "allow_new": True, "providers": ["workshop-copy", "pyav-wav-16k"],
+                      "workflows": [
+                          {"name": "audio-bundle", "inputs": ["source"], "steps": [
+                              {"id": "copy", "provider": "workshop-copy", "capability": "file.copy",
+                               "inputs": {"source": "input/source"}, "params": {}},
+                              {"id": "convert", "provider": "pyav-wav-16k", "capability": "media.wav",
+                               "inputs": {"audio": "copy/output"}, "params": {}},
+                          ], "outputs": {"clip.wav": "convert/audio.wav"}},
+                      ]}
+            args = Namespace(command="preview", confirm=None)
+            request = {"key": "bundle", "target": "new", "inputs": {"source": "clip.wav"}, "params": {}}
+
+            def imports(name):
+                if name == "genesis_hands.media":
+                    raise ImportError("PyAV is absent")
+                return import_module(name)
+
+            with patch("genesis_hands.workshop.host.import_module", side_effect=imports) as load:
+                edit = {"key": "new", "operations": [{"op": "write", "path": "file.txt", "text": "sample"}]}
+                self.assertEqual(_run(args, edit, policy)["key"], "new")
+                load.assert_not_called()
+                plan = _run(args, request | {"provider": "workshop-copy"}, policy)
+                self.assertEqual(plan["provider"], "workshop-copy")
+                self.assertEqual(_run(Namespace(command="apply", confirm=None), plan, policy)["status"], "completed")
+                self.assertNotIn("genesis_hands.media", [call.args[0] for call in load.call_args_list])
+                for provider in ("pyav-wav-16k", "audio-bundle"):
+                    with self.subTest(provider=provider), self.assertRaises(WorkshopError) as error:
+                        _run(args, request | {"provider": provider, "target": "media"}, policy)
+                    self.assertEqual(error.exception.code, "provider_unavailable")
+                    self.assertFalse((root / "media").exists())
+
     def test_entry_point_discovery_does_not_load_declared_module(self):
         with TemporaryDirectory() as root:
             root = Path(root).resolve()
@@ -188,3 +267,4 @@ class WorkshopTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+from argparse import Namespace
