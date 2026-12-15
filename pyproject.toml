@@ -1,0 +1,25 @@
+[build-system]
+requires = ["uv_build>=0.12.19,<0.13"]
+build-backend = "uv_build"
+
+[project]
+name = "genesis-hands"
+version = "0.1.0"
+description = "Local action previews, trusted authorization, verified effects, and recovery receipts"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+
+[project.scripts]
+genesis-hands = "genesis_hands.__main__:main"
+
+[project.optional-dependencies]
+documents = ["reportlab>=4.4,<5", "python-docx>=1.2,<2"]
+browser = ["playwright>=1.49,<2"]
+media = ["av>=14,<16", "Pillow>=10,<14"]
+
+[tool.uv.build-backend]
+module-root = ""
+source-include = ["SKILL.md", "docs/**", "examples/**", "tests/**", "benchmarks/**"]
