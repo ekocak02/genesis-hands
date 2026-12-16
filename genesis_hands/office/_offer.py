@@ -260,7 +260,8 @@ def _verify_offer_pdf(quote, body):
     require(all(fragment in actual for fragment in ("Fiyat Teklifi", quote.number, quote.issuer, quote.recipient,
                                                     quote.total_label)),
             "Turkish quotation PDF text differs")
-    names = "".join(pdf_text(body, columns=(48, 239)).split())
+    # Names end at 54 + 223 pt. Even "10000" starts at 283 pt, so crop in the gap at 280.
+    names = "".join(pdf_text(body, columns=(48, 232)).split())
     require(all("".join(item.name.split()) in names for item in quote.items), "Turkish quotation PDF line text differs")
     raster = pdf_pixels(body)
     require(text_ink(raster, position, left=406, right=543) >= 32, "Turkish quotation PDF total visibility differs")

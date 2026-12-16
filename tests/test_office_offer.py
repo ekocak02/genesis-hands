@@ -117,6 +117,22 @@ class ReusableOfferTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             provider.verify(inputs, params, outputs | {'teklif.docx': b'corrupt document'})
 
+    def test_wrapped_names_stay_separate_from_quantity_column(self):
+        data = json.loads(offer_fixture()[0]['quote-data.json'])
+        data['items'][0]['name'] = 'Paslanmaz çelik gövdeli çift kanatlı sürgülü kapı aksesuar seti'
+        # A wide unbroken label puts the end of the first line near the column edge.
+        data['items'][1]['name'] = 'W' * 22 + 't' + '1' * 41
+        provider = OfferProvider(approved_currency='TRY', approved_unit_prices=APPROVED_PRICES)
+        for quantity in (999, 1000, 9999, 10000):
+            with self.subTest(quantity=quantity):
+                for item in data['items']:
+                    item['quantity'] = quantity
+                body = json.dumps(data, ensure_ascii=False).encode()
+                inputs = {'quote-data.json': body}
+                params = {'source_revisions': {'quote-data.json': sha256(body).hexdigest()}}
+                outputs = provider.render(inputs, params)
+                self.assertTrue(provider.verify(inputs, params, outputs)['pdf']['visible'])
+
     def test_wrapped_turkish_label_remains_verifiable(self):
         original, _ = offer_fixture()
         data = json.loads(original['quote-data.json'])
