@@ -14,6 +14,8 @@ from .workshop.host import activate, list_tools, read_policy
 
 
 _LIMIT = 2 * 1024 * 1024
+# ASCII escapes can triple UTF-8 size. Leave additional space for the diff and policy.
+_PLAN_LIMIT = 4 * _LIMIT
 _COMMANDS = ("catalog", "preview", "apply", "status", "preview-undo", "candidate-test")
 
 
@@ -22,9 +24,9 @@ class _Parser(argparse.ArgumentParser):
         raise WorkshopError("invalid_request", "Invalid command or option.")
 
 
-def _read(stream, *, default=None):
-    raw = stream.read(_LIMIT + 1)
-    require(len(raw) <= _LIMIT, "invalid_request", "JSON exceeds the input budget.")
+def _read(stream, *, default=None, limit=_LIMIT):
+    raw = stream.read(limit + 1)
+    require(len(raw) <= limit, "invalid_request", "JSON exceeds the input budget.")
     value = default if not raw.strip() else parse_json(raw)
     require(type(value) is dict, "invalid_request", "Expected a JSON object.")
     return value
@@ -109,9 +111,13 @@ def main(argv=None):
         require(args.candidate is None or args.command == "candidate-test", "invalid_request",
                 "A candidate path applies only to candidate-test.")
         policy = _policy(args.host_config)
-        request = _read(sys.stdin.buffer, default={} if args.command == "catalog" else None)
+        limit = _PLAN_LIMIT if args.command == "apply" else _LIMIT
+        request = _read(sys.stdin.buffer, limit=limit, default={} if args.command == "catalog" else None)
         result = _run(args, request, policy)
-        print(json.dumps(result, ensure_ascii=True, allow_nan=False))
+        output = (json.dumps(result, ensure_ascii=True, allow_nan=False) + "\n").encode("ascii")
+        if args.command in ("preview", "preview-undo"):
+            require(len(output) <= _PLAN_LIMIT, "plan_too_large", "Plan exceeds the apply input budget.")
+        sys.stdout.buffer.write(output)
         return 0
     except (HandsError, WorkshopError) as error:
         print(json.dumps({"ok": False, "error": {"code": error.code, "message": str(error)}}))
