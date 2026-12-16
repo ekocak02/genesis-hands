@@ -109,6 +109,23 @@ class ReusableOfferTest(unittest.TestCase):
             self.assertIn('Kurulum ve eğitim', document)
             self.assertIn('270,25 TRY', document)
 
+    def test_word_package_must_match_rendered_bytes_even_with_identical_members(self):
+        inputs, params = offer_fixture()
+        provider = OfferProvider(approved_currency='TRY', approved_unit_prices=APPROVED_PRICES)
+        outputs = provider.render(inputs, params)
+        word = outputs['teklif.docx']
+        commented = BytesIO(word)
+        with ZipFile(commented, 'a') as archive:
+            archive.comment = b'comment'
+        repacked = BytesIO()
+        with ZipFile(BytesIO(word)) as source, ZipFile(repacked, 'w') as target:
+            for name in source.namelist():
+                target.writestr(name, source.read(name))
+        for change, body in (('suffix', word + b'bad'), ('prefix', b'bad' + word),
+                             ('comment', commented.getvalue()), ('repacked', repacked.getvalue())):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, 'quotation Word package'):
+                provider.verify(inputs, params, outputs | {'teklif.docx': body})
+
     def test_different_quantity_and_decimal_price_change_both_formats(self):
         inputs, params = revised(offer_fixture()[0])
         provider = OfferProvider(approved_currency='TRY', approved_unit_prices=APPROVED_PRICES | {'probe': '22.10'})

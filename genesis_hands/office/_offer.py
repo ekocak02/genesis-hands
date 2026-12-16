@@ -243,8 +243,8 @@ def _offer_word(quote):
 
 
 def _verify_offer_word(quote, body):
+    require(body == _offer_word(quote), "Unexpected quotation Word package")
     parts = unpack(body)
-    require(parts == unpack(_offer_word(quote)), "Unexpected quotation Word package")
     root = parse(parts["word/document.xml"])
     prefix = f"{{{WORD_NS}}}"
     table = root.find(f".//{prefix}tbl")
