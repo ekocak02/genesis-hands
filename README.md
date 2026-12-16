@@ -107,6 +107,18 @@ Install only the extras required by your host from a reviewed checkout. The base
 
 A provider must be tested for the specific operation and document features. A successful template edit does not guarantee preservation of arbitrary office files. Use [the agent guide](SKILL.md) when integrating with an assistant.
 
+## Optional desktops
+
+The HANDS core requires neither Bubblewrap (`bwrap`) nor KVM. [Workshop candidate tests and execution](docs/workshop.md#test-and-approve-a-new-candidate) require Bubblewrap and a system Python even when no desktop is running.
+
+[Local rooms](docs/rooms.md) use Bubblewrap and separate Xvfb displays on the host kernel. In the viewer, a person controls room A while room B stays in observation mode.
+
+![Two local rooms showing a text editor and a draft form, each with its own terminal](docs/images/bwrap-rooms.png)
+
+[Minimal KVM rooms](docs/minivm.md) run a QEMU guest using host-supplied boot media and access to `/dev/kvm`. The guest editor shows two lines of sample text.
+
+![Guest desktop with a.txt open in a text editor](docs/images/kvm-editor.png)
+
 ## Development
 
 ```sh
