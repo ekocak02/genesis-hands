@@ -69,6 +69,8 @@ A host calling the CLI supplies an absolute policy file with an existing workspa
 
 The host supplies `--host-config` for workspace operations. Restrict an agent to request data. Giving it arbitrary command-line arguments, policy files or unmediated shell access lets it act with the host's authority. The plan contains input values and may contain private data. Keep it out of logs.
 
+Requests and host policy files are limited to 2 MiB each. The CLI accepts up to 8 MiB for serialized plans on `apply`. Both preview commands check the encoded plan size and return `plan_too_large` if needed. Split large requests into smaller batches with distinct operation keys.
+
 For a first CLI round trip, run these commands from the checkout. The example leaves a new temporary directory for inspection. It only grants new-file creation inside that directory's workspace.
 
 ```sh
@@ -89,6 +91,7 @@ Changes to originals and moves require a new host decision on the full diff. Ena
 - Reserve one key per logical operation. Check status after a lost response. Reconcile uncertain effects before taking further action.
 - A generated bundle is checked before publication and reread afterwards. If the second check fails, the directory may already be visible. Only release it to consumers after a verified completion receipt. Inspect unresolved outputs before recovery. A local SQLite record cannot make a remote service transactional.
 - Keep the private `.hands` directory with the workspace. It holds the journal and local recovery data, which can include earlier file contents. Respect the recovery quota. Archive deliberately when full.
+- A repeated undo returns the recorded outcome with `verification.historical=true` and `verification.read_after_write=false`. Check current paths separately if you need their present contents.
 - Inspect the recovery preview before approving it. A subsequent user edit can make an item ineligible. Check failed and unchanged counts even when some changes succeeded.
 - Use a private workspace with cooperative writers. Independent programs editing the same paths can race filesystem operations. Prefer a new output bundle whenever exclusive access is unavailable.
 
