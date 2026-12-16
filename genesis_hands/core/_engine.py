@@ -9,6 +9,7 @@ from . import _files
 from ._journal import find, private, record, session
 from ._local import (HandsError, clone, digest, directory, exists, flush, inventory,
                      move, parent_id, read, relative, require, save, workspace)
+from ._verification import verify_provider
 
 
 def _point(tag):
@@ -51,19 +52,6 @@ def _summary(job):
     if job["status"] in ("review", "verification_failed"):
         summary["delivery_allowed"] = False
     return summary
-
-
-def _assert_verified(provider, inputs, params, outputs):
-    result = clone(provider.verify(dict(inputs), clone(params), dict(outputs)))
-    require(type(result) is dict and result, "verify_failed")
-    for field in ("ok", "verified", "passed", "success"):
-        require(field not in result or result[field] is True, "verify_failed")
-    require(result.get("status", "verified") == "verified"
-            and not any(result.get(k) for k in ("error", "errors", "failed", "unknown", "partial", "uncertain")),
-            "verify_failed")
-    require(result.get("ok") is True or result.get("verified") is True
-            or result.get("status") == "verified", "verify_failed")
-    return result
 
 
 class Engine:
@@ -126,7 +114,11 @@ class Engine:
             target = relative(req["target"])
             parent = parent_id(self.root, target)
             require(not exists(self.root / target), "occupied")
-            _, versions = self._inputs(req)
+            inputs, versions = self._inputs(req)
+            # A host-selected provider may check policy without rendering or writing.
+            preflight = getattr(prov, "preflight", None)
+            if preflight is not None:
+                preflight(dict(inputs), clone(req["params"]))
             plan.update(provider=prov.name, version=prov.version, target=target, parent=parent,
                         sources=versions, requires_approval=False)
         return _seal(plan)
@@ -238,7 +230,7 @@ class Engine:
         flush(work)
         manifest, reread = inventory(stage)
         require(reread == outputs, "verify_failed")
-        _assert_verified(provider, inputs, req["params"], reread)
+        verify_provider(provider, inputs, req["params"], reread)
         job["manifest"] = manifest
         job["outputs"] = {name: digest(data) for name, data in reread.items()}
 
@@ -262,7 +254,7 @@ class Engine:
         actual, outputs = inventory(target)
         require(actual == job["manifest"], "unknown")
         try:
-            verification = _assert_verified(provider, inputs, req["params"], outputs)
+            verification = verify_provider(provider, inputs, req["params"], outputs)
             require(inventory(target)[0] == actual and self._inputs(req)[1] == versions, "stale")
         except Exception:
             # Keep the visible object. Retry only inspection of the same manifest.
@@ -323,17 +315,21 @@ class Engine:
                 job["undo_approval"] = plan["approval"]
                 record(db, job, "restoring")
             require(job.get("undo_approval") == plan["approval"], "stale")
-            if job["status"] == "restoring":
-                if "diff" in job:
-                    _files.rollback(self.root, work, job["diff"], plan["diff"], job["parents"], _point)
-                    job["changes"] = _counts(len(plan["diff"]), sum(i["unchanged"] for i in job["diff"]),
-                                             sum(i["conflict"] for i in plan["diff"]))
-                else:
-                    target, archive = self.root / job["target"], work / "withdrawn"
-                    require(parent_id(self.root, job["target"]) == job["parent"], "stale")
-                    if exists(target):
-                        require(inventory(target)[0] == job["manifest"], "stale")
-                        move(target, archive, left_parent=job["parent"], before=job["manifest"]["directory"])
-                    require(inventory(archive)[0] == job["manifest"], "unknown")
-                record(db, job, "partial" if job["changes"]["failed"] else "undone")
+            if job["status"] in ("undone", "partial"):
+                # The user may have reused a restored path since the original undo.
+                return dict(_summary(job), approval=plan["approval"],
+                            verification={"historical": True, "read_after_write": False})
+            require(job["status"] == "restoring", "unknown")
+            if "diff" in job:
+                _files.rollback(self.root, work, job["diff"], plan["diff"], job["parents"], _point)
+                job["changes"] = _counts(len(plan["diff"]), sum(i["unchanged"] for i in job["diff"]),
+                                         sum(i["conflict"] for i in plan["diff"]))
+            else:
+                target, archive = self.root / job["target"], work / "withdrawn"
+                require(parent_id(self.root, job["target"]) == job["parent"], "stale")
+                if exists(target):
+                    require(inventory(target)[0] == job["manifest"], "stale")
+                    move(target, archive, left_parent=job["parent"], before=job["manifest"]["directory"])
+                require(inventory(archive)[0] == job["manifest"], "unknown")
+            record(db, job, "partial" if job["changes"]["failed"] else "undone")
             return dict(_summary(job), approval=plan["approval"], verification={"read_after_write": True})

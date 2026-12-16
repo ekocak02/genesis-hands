@@ -2,7 +2,9 @@
 
 from dataclasses import dataclass
 
-from .catalog import NAME, digest, json_bytes, parse_json, require
+from ..core import HandsError
+from ..core._verification import verify_provider
+from .catalog import WorkshopError, NAME, digest, json_bytes, parse_json, require
 
 
 def _name(value):
@@ -54,11 +56,12 @@ class _Workflow:
             step_inputs = {key: available[ref] for key, ref in step.inputs}
             options = parse_json(step.parameters)
             generated = _files(step.provider.render(dict(step_inputs), options))
-            result = step.provider.verify(dict(step_inputs), parse_json(step.parameters), dict(generated))
-            require(type(result) is dict and result.get("ok", True) is True and result.get("verified", True) is True
-                    and result.get("status", "verified") in ("verified", "passed", "completed", "ok")
-                    and (result.get("ok") is True or result.get("verified") is True or result.get("status") == "verified"),
-                    "workflow_verification", "A workflow step did not pass verification.")
+            try:
+                verify_provider(step.provider, step_inputs, parse_json(step.parameters), generated)
+            except HandsError as error:
+                if error.code != "verify_failed":
+                    raise
+                raise WorkshopError("workflow_verification", "A workflow step did not pass verification.") from None
             available.update({f"{step.ident}/{key}": value for key, value in generated.items()})
         require(all(ref in available for _, ref in self.outputs), "missing_workflow_output",
                 "A provider omitted a requested workflow output.")

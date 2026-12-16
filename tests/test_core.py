@@ -1,3 +1,4 @@
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -55,6 +56,25 @@ class Core(unittest.TestCase):
         self.assertEqual(self.engine.status("demo")["status"], "undone")
         with self.assertRaises(HandsError):
             self.engine.apply(p)
+
+    def test_preview_checks_provider_inputs_before_recording_intent(self):
+        calls = []
+
+        def preflight(inputs, params):
+            calls.append((dict(inputs), dict(params)))
+            inputs.clear()
+            params.clear()
+            if len(calls) > 1:
+                raise HandsError("policy_changed")
+
+        self.provider.preflight = preflight
+        self.provider.render = lambda *_: self.fail("unexpected render")
+        plan = self.engine.preview(dict(self.request, params={"option": 1}))
+        self.assertEqual(calls, [({"a": b"secret-data"}, {"option": 1})])
+        self.assertEqual(plan["request"]["params"], {"option": 1})
+        with self.assertRaisesRegex(HandsError, "policy_changed"):
+            self.engine.apply(plan)
+        self.assertEqual(list(self.root.iterdir()), [self.source])
 
     def test_authority(self):
         for extra in ({"allow_new": True}, {"confirm": "ok"}):
@@ -137,10 +157,29 @@ class Core(unittest.TestCase):
         r = self.engine.apply(u, confirm=u["approval"])
         self.assertEqual(r["changes"], dict(requested=2, applied=1, unchanged=0, failed=1))
         self.assertEqual(r["status"], "partial")
+        replay = self.host().apply(u, confirm=u["approval"])
+        self.assertEqual(replay["status"], "partial")
+        self.assertEqual(replay["verification"], {"historical": True, "read_after_write": False})
         self.assertEqual(self.source.read_text(), "user")
         self.assertEqual((self.root / "other").read_text(), "second")
         for db in (self.root / ".hands").glob("*.db*"):
             self.assertNotIn(b"secret-data", db.read_bytes())
+
+    def test_replayed_undo_reports_history_and_preserves_recreated_path(self):
+        for request in (self.request, {"key": "plain", "operations": [
+                {"op": "write", "path": "plain.txt", "text": "original"}]}):
+            with self.subTest(key=request["key"]):
+                self.engine.apply(self.engine.preview(request))
+                undo = self.engine.preview_undo(request["key"])
+                first = self.engine.apply(undo, confirm=undo["approval"])
+                self.assertEqual(first["verification"], {"read_after_write": True})
+                path = self.root / request.get("target", "plain.txt")
+                self.assertFalse(path.exists())
+                path.write_text("new user data")
+                replay = self.host().apply(undo, confirm=undo["approval"])
+                self.assertEqual(path.read_text(), "new user data")
+                self.assertEqual(replay["status"], "undone")
+                self.assertEqual(replay["verification"], {"historical": True, "read_after_write": False})
 
     def test_edited_after_undo_plan(self):
         self.engine.apply(self.engine.preview(self.request))
@@ -270,6 +309,35 @@ class Core(unittest.TestCase):
             plan = self.engine.preview(dict(self.request, key=key, target=key))
             with self.subTest(answer=answer), self.assertRaises(HandsError):
                 self.engine.apply(plan)
+
+    def test_contradictory_verdicts_block_direct_and_workflow_delivery(self):
+        from genesis_hands.workshop import Catalog, Tool, WorkshopError, build_workflow
+
+        artifact = b"synthetic provider"
+        tool = Tool(capability="render", provider="test", version="1",
+                    artifact_sha256=sha256(artifact).hexdigest(), state="reviewed",
+                    targets=(".txt",), effects=("create",), recovery="reversible")
+        catalog = Catalog([tool])
+        direct = catalog.activate(tool.key, self.provider, artifact=artifact, grants={tool.pin})
+        workflow = build_workflow({
+            "name": "composed", "inputs": ["a"],
+            "steps": [{"id": "first", "provider": "test", "capability": "render",
+                       "inputs": {"a": "input/a"}, "params": {}}],
+            "outputs": {"result.txt": "first/result.txt"},
+        }, catalog)
+        engine = self.host(providers=[direct, workflow])
+        for i, conflict in enumerate(({"failed": 1, "partial": True}, {"partial": True}, {"unknown": 1},
+                                      {"errors": ["failed"]}, {"success": False}, {"status": "completed"})):
+            self.provider.verify = lambda *_: {"ok": True, **conflict}
+            for provider, error, code in ((direct, HandsError, "verify_failed"),
+                                          (workflow, WorkshopError, "workflow_verification")):
+                with self.subTest(provider=provider.name, conflict=conflict):
+                    key = f"{provider.name}-{i}"
+                    plan = engine.preview(dict(self.request, key=key, target=key, provider=provider.name))
+                    with self.assertRaises(error) as refused:
+                        engine.apply(plan)
+                    self.assertEqual(refused.exception.code, code)
+                    self.assertFalse((self.root / key).exists())
 
     def test_unchanged_key_with_changed_input_does_not_publish(self):
         plan = self.engine.preview(self.request)
