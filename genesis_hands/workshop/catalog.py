@@ -82,6 +82,11 @@ class _BoundProvider:
     implementation: object
     effects: tuple[str, ...]
 
+    def preflight(self, inputs, params):
+        check = getattr(self.implementation, "preflight", None)
+        if check is not None:
+            check(inputs, params)
+
     def render(self, inputs, params):
         return self.implementation.render(inputs, params)
 

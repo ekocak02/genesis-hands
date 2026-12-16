@@ -1,6 +1,7 @@
 from dataclasses import replace
 from hashlib import sha256
 import json
+from importlib.util import find_spec
 from pathlib import Path
 import shutil
 import subprocess
@@ -40,6 +41,36 @@ def copied(catalog):
 
 
 class WorkshopTests(unittest.TestCase):
+    def test_missing_document_extra_is_reported_before_office_intent(self):
+        from genesis_hands.office import offer_fixture
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            inputs, params = offer_fixture()
+            for name, body in inputs.items():
+                (root / name).write_bytes(body)
+            request = {"key": "quote", "provider": "office.offer", "target": "offer",
+                       "inputs": {name: name for name in inputs}, "params": params}
+            options = {"approved_unit_prices": {"probe": "21.75", "setup": "102.50"}, "approved_currency": "TRY"}
+            config = root / "host.json"
+            workflow = {"name": "quote-flow", "inputs": ["quote-data.json"], "steps": [
+                {"id": "create", "capability": "document.offer", "provider": "office.offer",
+                 "inputs": {"quote-data.json": "input/quote-data.json"}, "params": params}],
+                "outputs": {"copy.pdf": "create/teklif.pdf"}}
+            config.write_text(json.dumps({"root": str(root), "allow_new": True, "providers": ["office.offer"],
+                                          "provider_options": {"office.offer": options}, "workflows": [workflow]}))
+            for provider in ("office.offer", "quote-flow"):
+                with self.subTest(provider=provider):
+                    payload = request if provider == "office.offer" else request | {"provider": provider, "params": {}}
+                    result = subprocess.run(
+                        [sys.executable, "-BS", "-m", "genesis_hands", "preview", "--host-config", str(config)],
+                        input=json.dumps(payload), text=True, capture_output=True, check=False, timeout=10,
+                        cwd=Path(__file__).resolve().parents[1], env={"PYTHONPATH": ""})
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(json.loads(result.stdout)["error"]["code"], "provider_unavailable")
+                    self.assertFalse((root / ".hands").exists())
+                    self.assertFalse((root / "offer").exists())
+
     def test_cli_requires_host_price_authority_for_both_office_providers(self):
         from genesis_hands.office import fixture, offer_fixture
 
@@ -50,7 +81,7 @@ class WorkshopTests(unittest.TestCase):
             policy = root / "host.json"
             cases = (
                 ("workbench.office", fixture, {"approved_unit_price_usd": 21}),
-                ("office.offer", offer_fixture, {"approved_unit_prices": {"probe": "21.75", "setup": "102.50"}}),
+                ("office.offer", offer_fixture, {"approved_currency": "TRY", "approved_unit_prices": {"probe": "21.75", "setup": "102.50"}}),
             )
             for provider, make_fixture, approval in cases:
                 with self.subTest(provider=provider):
@@ -73,7 +104,25 @@ class WorkshopTests(unittest.TestCase):
                     self.assertEqual(denied["error"]["code"], "price_approval_required")
                     policy.write_text(json.dumps(host | {"provider_options": {provider: approval}}))
                     status, preview = call("preview", request)
+                    if provider == "office.offer" and not all(find_spec(name) for name in ("docx", "reportlab")):
+                        self.assertEqual(preview["error"]["code"], "provider_unavailable")
+                        continue
                     self.assertEqual(status, 0, preview)
+                    if provider == "office.offer":
+                        offline = subprocess.run(
+                            [sys.executable, "-BS", "-m", "genesis_hands", "apply", "--host-config", str(policy)],
+                            input=json.dumps(preview), text=True, capture_output=True, check=False, timeout=10,
+                            cwd=Path(__file__).resolve().parents[1], env={"PYTHONPATH": ""})
+                        self.assertEqual(json.loads(offline.stdout)["error"]["code"], "provider_unavailable")
+                        self.assertFalse((workspace / ".hands").exists())
+                        missing = {"approved_unit_prices": approval["approved_unit_prices"]}
+                        policy.write_text(json.dumps(host | {"provider_options": {provider: missing}}))
+                        self.assertEqual(call("preview", request)[1]["error"]["code"], "price_approval_required")
+                        changed = approval | {"approved_currency": "USD"}
+                        policy.write_text(json.dumps(host | {"provider_options": {provider: changed}}))
+                        self.assertNotEqual(call("preview", request)[0], 0)
+                        self.assertNotEqual(call("apply", preview)[0], 0)
+                        self.assertFalse((workspace / ".hands").exists())
                     policy.write_text(json.dumps(host))
                     status, denied = call("apply", preview)
                     self.assertNotEqual(status, 0, denied)

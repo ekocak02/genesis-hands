@@ -1,5 +1,6 @@
 """Test reusable Turkish offer creation, numeric fidelity and host authorization."""
 
+from decimal import Decimal, localcontext
 from hashlib import sha256
 from importlib.util import find_spec
 from io import BytesIO
@@ -25,6 +26,32 @@ def revised(inputs, *, quantity=5, price='22.10'):
 
 
 class OfficeAuthorizationTest(unittest.TestCase):
+    def test_offer_totals_are_exact_even_with_low_caller_precision(self):
+        from genesis_hands.office._offer import _quote
+
+        inputs, _ = revised(offer_fixture()[0], quantity=99, price='12345.67')
+        with localcontext() as ctx:
+            ctx.prec = 6
+            quote = _quote(json.loads(inputs['quote-data.json']))
+            self.assertEqual(quote.items[0].total, Decimal('1222221.33'))
+            self.assertEqual(quote.total, Decimal('1222426.33'))
+            self.assertEqual(quote.total_label, '1.222.426,33 TRY')
+            self.assertEqual(ctx.prec, 6)
+
+    def test_offer_requires_explicit_currency_approval_and_checks_it_before_render_and_verify(self):
+        with self.assertRaisesRegex(ValueError, 'host-approved'):
+            OfferProvider(approved_unit_prices=APPROVED_PRICES)
+        provider = OfferProvider(approved_unit_prices=APPROVED_PRICES, approved_currency='TRY')
+        inputs, _ = offer_fixture()
+        data = json.loads(inputs['quote-data.json'])
+        data['currency'] = 'USD'
+        body = json.dumps(data).encode()
+        params = {'source_revisions': {'quote-data.json': sha256(body).hexdigest()}}
+        with self.assertRaisesRegex(ValueError, 'currency'):
+            provider.render({'quote-data.json': body}, params)
+        with self.assertRaisesRegex(ValueError, 'currency'):
+            provider.verify({'quote-data.json': body}, params, {})
+
     def test_both_providers_require_a_separate_host_price_at_construction(self):
         for provider in (WorkbenchProvider, OfferProvider):
             with self.subTest(provider=provider.name), self.assertRaisesRegex(ValueError, 'host-approved'):
@@ -44,7 +71,7 @@ class OfficeAuthorizationTest(unittest.TestCase):
     def test_offer_approval_is_bound_to_revision_and_item_prices(self):
         inputs, params = offer_fixture()
         changed, new_params = revised(inputs)
-        provider = OfferProvider(approved_unit_prices=APPROVED_PRICES)
+        provider = OfferProvider(approved_currency='TRY', approved_unit_prices=APPROVED_PRICES)
         with self.assertRaisesRegex(ValueError, 'revision'):
             provider.render(changed, params)
         with self.assertRaisesRegex(ValueError, 'host-approved'):
@@ -53,7 +80,7 @@ class OfficeAuthorizationTest(unittest.TestCase):
     def test_invalid_decimal_and_unknown_params_fail_before_document_code(self):
         inputs, params = offer_fixture()
         changed, new_params = revised(inputs, price='21.777')
-        provider = OfferProvider(approved_unit_prices=APPROVED_PRICES)
+        provider = OfferProvider(approved_currency='TRY', approved_unit_prices=APPROVED_PRICES)
         with self.assertRaisesRegex(ValueError, 'canonical decimal'):
             provider.render(changed, new_params)
         with self.assertRaisesRegex(ValueError, 'Unexpected quotation parameters'):
@@ -67,7 +94,7 @@ class ReusableOfferTest(unittest.TestCase):
 
         inputs, params = offer_fixture()
         self.assertEqual((inputs, params), offer_fixture())
-        provider = OfferProvider(approved_unit_prices=APPROVED_PRICES)
+        provider = OfferProvider(approved_currency='TRY', approved_unit_prices=APPROVED_PRICES)
         a = provider.render(inputs, params)
         self.assertEqual(a, provider.render(inputs, params))
         self.assertEqual(set(a), {'teklif.pdf', 'teklif.docx'})
@@ -84,7 +111,7 @@ class ReusableOfferTest(unittest.TestCase):
 
     def test_different_quantity_and_decimal_price_change_both_formats(self):
         inputs, params = revised(offer_fixture()[0])
-        provider = OfferProvider(approved_unit_prices=APPROVED_PRICES | {'probe': '22.10'})
+        provider = OfferProvider(approved_currency='TRY', approved_unit_prices=APPROVED_PRICES | {'probe': '22.10'})
         outputs = provider.render(inputs, params)
         self.assertEqual(provider.verify(inputs, params, outputs)['total'], '315.50')
         with self.assertRaises(ValueError):
@@ -96,7 +123,7 @@ class ReusableOfferTest(unittest.TestCase):
         data['items'][0]['name'] = 'Yüksek duyarlıklı endüstriyel ölçüm probu ve taşıma kılıfı'
         body = json.dumps(data, ensure_ascii=False).encode()
         params = {'source_revisions': {'quote-data.json': sha256(body).hexdigest()}}
-        provider = OfferProvider(approved_unit_prices=APPROVED_PRICES)
+        provider = OfferProvider(approved_currency='TRY', approved_unit_prices=APPROVED_PRICES)
         inputs = {'quote-data.json': body}
         self.assertTrue(provider.verify(inputs, params, provider.render(inputs, params))['pdf']['visible'])
 

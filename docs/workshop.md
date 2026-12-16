@@ -31,12 +31,12 @@ The trusted host must set prices separately for either Office quotation provider
 {
   "provider_options": {
     "workbench.office": {"approved_unit_price_usd": 21},
-    "office.offer": {"approved_unit_prices": {"probe": "21.75", "setup": "102.50"}}
+    "office.offer": {"approved_currency": "TRY", "approved_unit_prices": {"probe": "21.75", "setup": "102.50"}}
   }
 }
 ```
 
-These examples assume the host also lists the corresponding names in `providers`. The WORKBENCH integer in request parameters is the proposed amount. The offer's decimal amounts come from its input file. The preview and apply commands report `price_approval_required` if the selected provider lacks the relevant host price setting. A changed host price requires a new preview.
+These examples assume the host also lists the corresponding names in `providers`. The WORKBENCH integer in request parameters is the proposed amount. The offer's decimal amounts come from its input file. The preview and apply commands report `price_approval_required` if the selected provider lacks the relevant host price setting. The offer also requires an explicit host-approved currency. A changed host price or currency requires a new preview. When an Office provider is selected directly or by a workflow, the CLI checks its runtime before opening the journal. Missing dependencies return `provider_unavailable`.
 
 ## Apply a reviewed plan
 

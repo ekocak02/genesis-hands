@@ -27,14 +27,14 @@ The five outputs are `sales.xlsx`, `offer-revised.pdf`, `offer-revised.docx`, `p
 from genesis_hands.office import OfferProvider, offer_fixture
 
 inputs, params = offer_fixture()
-provider = OfferProvider(approved_unit_prices={"probe": "21.75", "setup": "102.50"})
+provider = OfferProvider(approved_currency="TRY", approved_unit_prices={"probe": "21.75", "setup": "102.50"})
 outputs = provider.render(inputs, params)
 verification = provider.verify(inputs, params, outputs)
 ```
 
 `office.offer` version `1` accepts one `quote-data.json` source with fields `quote_number`, `issued_on`, `issuer`, `recipient`, `currency`, and `items`. Dates use ISO `YYYY-MM-DD`. Currency is `TRY`, `USD`, or `EUR`. Each of one to eight items includes a unique lowercase `id`, a Turkish or Latin `name`, a positive integer `quantity`, and a nonnegative two-place decimal string as `unit_price`. The verification sum uses exact decimal multiplication. The prices in the sample yield 270.25 TRY.
 
-The parameter object contains `source_revisions`, with the exact SHA-256 of `quote-data.json`. The trusted constructor requires a nonempty `approved_unit_prices` mapping for the whole set of item IDs and prices. Both rendering and verification require an exact match. A document edit needs a new digest and the corresponding authorization.
+The parameter object contains `source_revisions`, with the exact SHA-256 of `quote-data.json`. The trusted constructor requires an explicit `approved_currency` and a nonempty `approved_unit_prices` mapping for the whole set of item IDs and prices. Preview, rendering and verification require both the currency and prices to match. Existing hosts must add the currency to their approval policy. A document edit needs a new digest and the corresponding authorization.
 
 The outputs are `teklif.pdf` and `teklif.docx`. The PDF uses ReportLab, Turkish Unicode glyphs and a one-page item table. Word uses python-docx and an editable table. `pip install 'genesis-hands[documents]'` enables the optional Python libraries in an approved environment. The PDF generator expects local DejaVu Sans regular and bold fonts under `/usr/share/fonts/truetype/dejavu`. The provider returns a fixed-format bundle suitable for review and storage.
 

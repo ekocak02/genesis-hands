@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from decimal import Decimal
+from decimal import Context, Decimal, localcontext
 from hashlib import sha256
 from html import escape
 from io import BytesIO
@@ -24,6 +24,9 @@ IDENTIFIER = re.compile(r"[a-z][a-z0-9-]{0,39}\Z")
 QUOTE_NUMBER = re.compile(r"[A-Z0-9][A-Z0-9/-]{0,31}\Z")
 AMOUNT = re.compile(r"(?:0|[1-9][0-9]{0,7})\.[0-9]{2}\Z")
 DISPLAY = re.compile(r"[A-Za-z0-9ÇĞİÖŞÜçğıöşüâîûÂÎÛ .,&'()/-]+\Z")
+CURRENCIES = frozenset({"TRY", "USD", "EUR"})
+# Eight rows, ten unit-price digits including cents, and quantities up to 10,000.
+_TOTAL_CONTEXT = Context(prec=16)
 WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 
 
@@ -77,7 +80,8 @@ class Item:
 
     @property
     def total(self):
-        return self.unit * self.quantity
+        with localcontext(_TOTAL_CONTEXT):
+            return self.unit * self.quantity
 
 
 @dataclass(frozen=True)
@@ -91,7 +95,8 @@ class Quote:
 
     @property
     def total(self):
-        return sum((item.total for item in self.items), Decimal("0.00"))
+        with localcontext(_TOTAL_CONTEXT):
+            return sum((item.total for item in self.items), Decimal("0.00"))
 
     @property
     def total_label(self):
@@ -105,7 +110,7 @@ def _quote(data):
     require(type(data) is dict and set(data) == DOCUMENT_FIELDS, "Unexpected quotation fields")
     number, currency, entries = data["quote_number"], data["currency"], data["items"]
     require(type(number) is str and QUOTE_NUMBER.fullmatch(number), "Invalid quotation number")
-    require(type(currency) is str and currency in {"TRY", "USD", "EUR"}, "Unsupported quotation currency")
+    require(type(currency) is str and currency in CURRENCIES, "Unsupported quotation currency")
     require(type(entries) is list and 1 <= len(entries) <= 8, "Quotation requires one to eight line items")
     items = []
     for row in entries:
@@ -208,11 +213,16 @@ def _offer_pdf(quote):
     return output.getvalue(), total_y
 
 
-def _offer_word(quote):
+def _document_factory():
     try:
         from docx import Document
     except ImportError:
         raise ValueError("python-docx is required for Turkish quotation Word generation") from None
+    return Document
+
+
+def _offer_word(quote):
+    Document = _document_factory()
     document = Document()
     properties = document.core_properties
     properties.title = f"Fiyat Teklifi {quote.number}"
@@ -263,10 +273,13 @@ class OfferProvider:
     name = "office.offer"
     version = "1"
 
-    def __init__(self, *, approved_unit_prices=None):
+    def __init__(self, *, approved_unit_prices=None, approved_currency=None):
         require(type(approved_unit_prices) is dict and bool(approved_unit_prices)
                 and all(type(key) is str and IDENTIFIER.fullmatch(key) for key in approved_unit_prices),
                 "A valid host-approved quotation price map is required")
+        require(type(approved_currency) is str and approved_currency in CURRENCIES,
+                "A valid host-approved quotation currency is required")
+        self._currency = approved_currency
         self._prices = {key: _amount(value) for key, value in approved_unit_prices.items()}
 
     def _values(self, inputs, params):
@@ -278,9 +291,19 @@ class OfferProvider:
         require(type(params["source_revisions"]) is dict and params["source_revisions"] == {DATA_NAME: revision},
                 "Quotation source revision mismatch")
         quotation = _quote(_decode(body))
+        require(quotation.currency == self._currency, "Quotation currency differs from the host-approved currency")
         require({item.id: item.unit for item in quotation.items} == self._prices,
                 "Quotation prices differ from the host-approved amounts")
         return quotation, revision
+
+    @staticmethod
+    def check_runtime():
+        _reportlab()
+        _document_factory()
+
+    def preflight(self, inputs, params):
+        self._values(inputs, params)
+        self.check_runtime()
 
     def render(self, inputs: dict[str, bytes], params: dict) -> dict[str, bytes]:
         quote, _ = self._values(inputs, params)

@@ -14,7 +14,7 @@ def main():
     args = parser.parse_args()
     if args.offer:
         inputs, params = offer_fixture()
-        provider = OfferProvider(approved_unit_prices={'probe': '21.75', 'setup': '102.50'})
+        provider = OfferProvider(approved_currency='TRY', approved_unit_prices={'probe': '21.75', 'setup': '102.50'})
     else:
         inputs, params = fixture()
         provider = WorkbenchProvider(approved_unit_price_usd=21)

@@ -3,6 +3,7 @@
 from dataclasses import dataclass, replace
 from hashlib import file_digest, sha256
 from importlib import import_module
+from os import X_OK, access
 from pathlib import Path
 
 from .catalog import HEX, Catalog, Tool, WorkshopError, json_bytes, require
@@ -31,7 +32,7 @@ _BUILTINS = {
         _Builtin("document.workbench", "workbench.office", "office", "WorkbenchProvider",
                  (".xlsx", ".pdf", ".docx", ".md"), ("approved_unit_price_usd",)),
         _Builtin("document.offer", "office.offer", "office", "OfferProvider", (".xlsx", ".pdf", ".docx", ".md"),
-                 ("approved_unit_prices",)),
+                 ("approved_unit_prices", "approved_currency")),
         _Builtin("data.orders", "csv-orders", "media", "CsvOrders", (".csv",)),
         _Builtin("data.orders", "sqlite-orders", "media", "SqliteOrders", (".sqlite", ".csv")),
         _Builtin("media.subtitles", "srt-webvtt", "media", "SrtToWebVtt", (".srt", ".vtt")),
@@ -47,7 +48,7 @@ _BUILTINS = {
 }
 _POLICY_FIELDS = {"root", "providers", "provider_options", "provider_pins", "workflows", "allow_new",
                   "allow_originals", "permission_version", "quota_bytes", "allow_candidate_tests"}
-_PRICE_OPTIONS = {"workbench.office": "approved_unit_price_usd", "office.offer": "approved_unit_prices"}
+_PRICE_OPTIONS = {"workbench.office": ("approved_unit_price_usd",), "office.offer": ("approved_unit_prices", "approved_currency")}
 
 
 def _artifacts(spec, options):
@@ -156,16 +157,20 @@ def activate(policy, *, requested=None):
         spec = _BUILTINS[name]
         options = policy.get("provider_options", {}).get(name, {})
         if name in _PRICE_OPTIONS:
-            price_option = _PRICE_OPTIONS[name]
-            require(price_option in options and bool(options[price_option]), "price_approval_required",
+            require(all(options.get(key) for key in _PRICE_OPTIONS[name]), "price_approval_required",
                     "The host policy must explicitly approve prices for this quotation provider.")
         row, artifact = _descriptor(spec, options)
         pinned = policy.get("provider_pins", {}).get(spec.name)
         require(pinned is None or pinned == row.artifact_sha256, "provider_changed",
                 "A selected provider differs from its host artifact pin.")
+        if spec.module == "office":
+            require(all(Path(path).is_file() and access(path, X_OK) for path in ("/usr/bin/pdftotext", "/usr/bin/pdftoppm")),
+                    "provider_unavailable", "Office verification requires Poppler tools.")
         try:
             factory = getattr(import_module(f"genesis_hands.{spec.module}"), spec.factory)
             provider = factory(**options)
+            if name == "office.offer":
+                provider.check_runtime()
         except (AttributeError, ImportError, OSError, ValueError, TypeError) as error:
             raise WorkshopError("provider_unavailable", "A selected provider could not initialize.") from error
         records.append((replace(row, version=provider.version), provider, artifact))
