@@ -57,3 +57,15 @@ class PlanLimits(unittest.TestCase):
         data = json.dumps(request).encode().ljust(2 * 1024 * 1024)
         self.call("preview", data)
         self.call("preview", data + b" ", error="invalid_request")
+
+    def test_policy_io_failure_is_distinct_and_redacted(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        from genesis_hands import __main__ as cli
+
+        output = StringIO()
+        with patch.object(Path, "open", side_effect=PermissionError("private-path")), redirect_stdout(output):
+            self.assertEqual(cli.main(["catalog", "--host-config", str(self.policy)]), 1)
+        self.assertEqual(json.loads(output.getvalue())["error"]["code"], "io_error")
+        self.assertNotIn("private-path", output.getvalue())

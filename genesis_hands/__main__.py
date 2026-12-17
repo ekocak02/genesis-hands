@@ -122,7 +122,10 @@ def main(argv=None):
     except (HandsError, WorkshopError) as error:
         print(json.dumps({"ok": False, "error": {"code": error.code, "message": str(error)}}))
         return 1
-    except (OSError, ValueError, TypeError, RecursionError):
+    except OSError:
+        print(json.dumps({"ok": False, "error": {"code": "io_error", "message": "Local I/O failed."}}))
+        return 1
+    except (ValueError, TypeError, RecursionError):
         print(json.dumps({"ok": False, "error": {"code": "invalid_request", "message": "Invalid JSON or provider data."}}))
         return 1
 

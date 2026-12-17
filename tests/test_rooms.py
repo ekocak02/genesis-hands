@@ -2,6 +2,7 @@
 
 import json
 import os
+from runpy import run_path
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import sys
@@ -14,7 +15,7 @@ from genesis_hands.rooms import RoomError, RoomPreferences, Rooms, Runtime
 
 class PreferencesTest(unittest.TestCase):
     def test_example_seeds_only_missing_profiles(self):
-        from examples.rooms_demo import seed_profiles
+        seed_profiles = run_path(str(Path(__file__).resolve().parents[1] / "examples" / "rooms_demo.py"))["seed_profiles"]
 
         with TemporaryDirectory(dir=os.environ.get("HANDS_ROOMS_SCRATCH")) as folder:
             runtime = Runtime(Path("/usr/bin/true"), Path("/usr/bin/true"))

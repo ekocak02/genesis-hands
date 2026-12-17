@@ -2,10 +2,12 @@ from copy import deepcopy
 from hashlib import sha256
 import json
 import os
+from pathlib import Path
+from runpy import run_path
 import unittest
 
 from genesis_hands.web import ApiDraftProvider, PlaywrightDraftProvider
-from examples.web_fixture import shop_fixture
+shop_fixture = run_path(str(Path(__file__).resolve().parents[1] / "examples" / "web_fixture.py"))["shop_fixture"]
 
 
 PAGE = b'<!doctype html><p id="price">18 USD</p>'

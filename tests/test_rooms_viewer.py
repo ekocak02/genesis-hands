@@ -3,6 +3,7 @@
 from http.client import HTTPConnection
 import json
 import os
+from runpy import run_path
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -10,9 +11,10 @@ from time import sleep
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from examples.rooms_viewer import LocalViewer
 from genesis_hands.rooms import RoomError, Rooms, Runtime
 
+
+LocalViewer = run_path(str(Path(__file__).resolve().parents[1] / "examples" / "rooms_viewer.py"))["LocalViewer"]
 
 @unittest.skipUnless(os.environ.get("HANDS_ROOMS_XVFB"), "Provide a verified local Xvfb")
 class ViewerTest(unittest.TestCase):

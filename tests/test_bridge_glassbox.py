@@ -16,6 +16,11 @@ FIXTURES = os.environ.get("HANDS_GLASSBOX_FIXTURES")
 CORTEX = os.environ.get("HANDS_GLASSBOX_CORTEX")
 
 
+def setUpModule():
+    if os.environ.get("HANDS_REQUIRE_GLASSBOX") == "1" and not (FIXTURES and CORTEX):
+        raise RuntimeError("Required bridge needs HANDS_GLASSBOX_FIXTURES and HANDS_GLASSBOX_CORTEX")
+
+
 @unittest.skipUnless(FIXTURES, "requires the archived synthetic Glassbox fixtures")
 class WorkbenchTests(unittest.TestCase):
     def snapshot(self):

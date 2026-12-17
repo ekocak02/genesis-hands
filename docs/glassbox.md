@@ -26,3 +26,18 @@ python -B -m examples.glassbox_workbench \
   --fixtures "$GLASSBOX_REPORT/sources" --output ./new-workbench-delivery \
   --with-senses --cortex "$VERIFIED_CORTEX_EXECUTABLE"
 ```
+
+## Required integration check
+
+Set `HANDS_GLASSBOX_FIXTURES` to the archived synthetic sources directory and
+`HANDS_GLASSBOX_CORTEX` to the verified Cortex 0.2.0 executable. Use a Python
+environment with Senses and the Office prerequisites available. Run from the checkout.
+
+```sh
+HANDS_REQUIRE_GLASSBOX=1 python3 -B -m unittest discover -s tests -p test_bridge_glassbox.py -v
+```
+
+Missing settings fail this check. Normal discovery keeps the bridge optional.
+Require all three cases to pass without skips and record the fixture digest and
+component revisions alongside the log. This checks local synthetic output only.
+Customer delivery requires a separate host receipt.
