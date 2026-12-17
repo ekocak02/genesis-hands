@@ -1,7 +1,9 @@
 """The narrowly supported WORKBENCH spreadsheet template and its approved changes."""
 
 from dataclasses import dataclass
+from decimal import Context, Decimal, localcontext
 from html import escape
+import re
 
 from ._package import pack, parse, replace_once, require, unpack
 
@@ -24,6 +26,20 @@ BASE_LABEL = "Editable base price (USD)"
 CHANGED_PARTS = frozenset({SALES, AUDIT, CHART})
 XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
 SURCHARGE = 4
+# Up to 13 whole digits and 2 cents digits, independent of the caller's decimal settings.
+_USD_CONTEXT = Context(prec=15)
+_FIXED_USD = re.compile(r"(?:0|[1-9][0-9]{0,12})[.][0-9]{2}")
+
+
+def approved_base(value: int | str) -> int | Decimal:
+    message = "A valid host-approved unit price is required"
+    if type(value) is str and _FIXED_USD.fullmatch(value):
+        value = Decimal(value)
+    else:
+        require(type(value) is int, message)
+    require(SURCHARGE <= value <= 1_000_000 + SURCHARGE, message)
+    with localcontext(_USD_CONTEXT):
+        return value - SURCHARGE
 
 
 def xml(body):
@@ -125,7 +141,9 @@ def _drawing():
 
 
 def sales_parts(base, quantity, *, editable=True):
-    price, total = base + SURCHARGE, (base + SURCHARGE) * quantity
+    with localcontext(_USD_CONTEXT):
+        price = base + SURCHARGE
+        total = price * quantity
     parts = _base(("Sales", "Audit", "Archive"))
     table = '<tableParts count="1"><tablePart r:id="rId1"/></tableParts>'
     data_bar = ('<conditionalFormatting sqref="F42"><cfRule type="dataBar" priority="2"><dataBar>'
@@ -170,33 +188,37 @@ def sales_parts(base, quantity, *, editable=True):
     return parts
 
 
-def _read_number(parts, member, address, formula):
+def _read_number(parts, member, address, formula, *, money=False):
     root = parse(parts[member])
     cell = root.find(f'.//{{{S}}}c[@r="{address}"]')
     require(cell is not None and cell.findtext(f"{{{S}}}f") == formula, "Unexpected workbook formula or cell")
     value = cell.findtext(f"{{{S}}}v") or ""
+    if money and _FIXED_USD.fullmatch(value):
+        return Decimal(value)
     require(value.isascii() and value.isdigit() and len(value) <= 13, "Unexpected workbook numeric value")
     return int(value)
 
 
 @dataclass(frozen=True)
 class Price:
-    base: int
+    base: int | Decimal
     quantity: int
 
     @property
     def unit(self):
-        return self.base + SURCHARGE
+        with localcontext(_USD_CONTEXT):
+            return self.base + SURCHARGE
 
     @property
     def total(self):
-        return self.quantity * self.unit
+        with localcontext(_USD_CONTEXT):
+            return self.quantity * self.unit
 
 
 def validate_sales(body):
     parts = unpack(body)
     require(SALES in parts, "Sales worksheet is missing")
-    base = _read_number(parts, SALES, "C42", None)
+    base = _read_number(parts, SALES, "C42", None, money=True)
     quantity = _read_number(parts, SALES, "D42", None)
     require(base <= 1_000_000 and 1 <= quantity <= 1_000_000, "Workbook input exceeds approved numeric range")
     require(parts == sales_parts(base, quantity), "Workbook is outside the reviewed editable template")
@@ -220,9 +242,9 @@ def verify_sales(original, body, expected):
     changed = sorted(name for name in actual if actual[name] != original[name])
     require(set(changed) <= CHANGED_PARTS, "Unapproved changes to Sales workbook parts")
     require(actual == sales_parts(expected.base, expected.quantity), "Sales workbook values or structure differ")
-    require(_read_number(actual, SALES, "E42", "C42+4") == expected.unit
-            and _read_number(actual, SALES, "F42", "D42*E42") == expected.total
-            and _read_number(actual, AUDIT, "B2", "Sales!F42") == expected.total,
+    require(_read_number(actual, SALES, "E42", "C42+4", money=True) == expected.unit
+            and _read_number(actual, SALES, "F42", "D42*E42", money=True) == expected.total
+            and _read_number(actual, AUDIT, "B2", "Sales!F42", money=True) == expected.total,
             "Stored formula values failed independent calculation")
     return changed
 
@@ -243,5 +265,5 @@ def verify_comparison(body, prices):
     root = parse(parts[SALES])
     for i, (label, value) in enumerate(prices, 2):
         text_node = root.find(f'.//{{{S}}}c[@r="A{i}"]/{{{S}}}is/{{{S}}}t')
-        require(text_node is not None and text_node.text == label and _read_number(parts, SALES, f"B{i}", None) == value,
+        require(text_node is not None and text_node.text == label and _read_number(parts, SALES, f"B{i}", None, money=True) == value,
                 "Comparison evidence differs")

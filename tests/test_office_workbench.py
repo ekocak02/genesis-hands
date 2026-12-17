@@ -1,15 +1,18 @@
 """Acceptance checks for the released WORKBENCH document provider."""
 
 from copy import copy
+from decimal import Decimal, localcontext
 from hashlib import sha256
 from io import BytesIO
+import json
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 import unittest
 from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 
-from genesis_hands.office import WorkbenchProvider, fixture
+from genesis_hands.office import WorkbenchProvider, fixture, template_inputs
 
 
 NS = {'x': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
@@ -35,6 +38,125 @@ class WorkbenchFilesTest(unittest.TestCase):
     def setUp(self):
         self.inputs, self.params = fixture()
         self.provider = WorkbenchProvider(approved_unit_price_usd=21)
+
+    @unittest.skipUnless(HAS_POPPLER, 'Poppler is required for receipt evidence')
+    def test_cents_artifacts_and_receipt_types(self):
+        for unit, base, total in [('25.71', '21.71', '2571.00'), ('25.72', '21.72', '2572.00'),
+                                  ('21.00', '17.00', '2100.00'), (21, '17', 2100)]:
+            with self.subTest(unit=unit), localcontext() as context:
+                context.prec = 2
+                provider = WorkbenchProvider(approved_unit_price_usd=unit)
+                params = self.params | {'approved_unit_price_usd': unit}
+                outputs = provider.render(self.inputs, params)
+                book = zip_parts(outputs['sales.xlsx'])
+                self.assertEqual(value(book, SALES, 'C42'), (None, base))
+                self.assertEqual(value(book, SALES, 'E42'), ('C42+4', str(unit)))
+                self.assertEqual(value(book, SALES, 'F42'), ('D42*E42', str(total)))
+                self.assertEqual(value(book, AUDIT, 'B2'), ('Sales!F42', str(total)))
+                self.assertIn(f'<c:v>{unit}</c:v>'.encode(), book[CHART])
+                self.assertEqual(value(zip_parts(outputs['price-comparison.xlsx']), SALES, 'B6'), (None, str(unit)))
+                for body in (outputs['offer-revised.pdf'], outputs['change-report.md'],
+                             zip_parts(outputs['offer-revised.docx'])['word/document.xml']):
+                    for amount in (unit, total):
+                        self.assertIn(f'{Decimal(amount):.2f} USD'.encode(), body)
+                receipt = provider.verify(self.inputs, params, outputs)
+                for key, expected in [('unit_price_usd', unit), ('total_usd', total)]:
+                    self.assertEqual(receipt[key], expected)
+                    self.assertIs(type(receipt[key]), type(expected))
+
+    @unittest.skipUnless(HAS_POPPLER, 'Poppler is required for receipt evidence')
+    def test_cents_engine_round_trip(self):
+        from genesis_hands.core import Engine
+
+        with TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            for name, body in self.inputs.items():
+                (root / name).write_bytes(body)
+            provider = WorkbenchProvider(approved_unit_price_usd='25.72')
+            engine = Engine(root, providers=[provider], allow_new=True)
+            plan = engine.preview({'key': 'cents', 'provider': provider.name, 'target': 'draft',
+                                   'inputs': {name: name for name in self.inputs},
+                                   'params': self.params | {'approved_unit_price_usd': '25.72'}})
+            receipt = engine.apply(json.loads(json.dumps(plan)))
+            evidence = json.loads(json.dumps(receipt))['verification']
+            self.assertEqual(evidence['unit_price_usd'], '25.72')
+            self.assertEqual(evidence['total_usd'], '2572.00')
+            self.assertEqual(evidence['source_revisions'], self.params['source_revisions'])
+
+    def test_cents_output_is_reusable_only_after_repinning(self):
+        provider = WorkbenchProvider(approved_unit_price_usd='25.72')
+        outputs = provider.render(self.inputs, self.params | {'approved_unit_price_usd': '25.72'})
+        inputs = self.inputs | {'sales.xlsx': outputs['sales.xlsx']}
+        with self.assertRaisesRegex(ValueError, 'revision'):
+            self.provider.render(inputs, self.params)
+        params = self.params | {'source_revisions': {k: sha256(v).hexdigest() for k, v in inputs.items()}}
+        updated = self.provider.render(inputs, params)
+        self.assertEqual(value(zip_parts(updated['price-comparison.xlsx']), SALES, 'B2'), (None, '25.72'))
+        self.assertEqual(value(zip_parts(updated['sales.xlsx']), SALES, 'C42'), (None, '17'))
+        if HAS_POPPLER:
+            self.assertEqual(self.provider.verify(inputs, params, updated)['total_usd'], 2100)
+
+    def test_cents_reject_modified_output_even_as_repinned_source(self):
+        from genesis_hands.office._package import pack
+
+        provider = WorkbenchProvider(approved_unit_price_usd='25.72')
+        params = self.params | {'approved_unit_price_usd': '25.72'}
+        outputs = provider.render(self.inputs, params)
+        parts = zip_parts(outputs['sales.xlsx'])
+        for member, old, new in [(SALES, b'21.72', b'21.720'), (SALES, b'21.72', b'1000000.01'),
+                                 (SALES, b'<v>100</v>', b'<v>100.00</v>'), (SALES, b'C42+4', b'C42+5'),
+                                 (SALES, b'25.72', b'25.71'), (AUDIT, b'2572.00', b'2571.00'),
+                                 (CHART, b'25.72', b'25.71')]:
+            with self.subTest(member=member, new=new):
+                self.assertEqual(parts[member].count(old), 1)
+                changed = pack(parts | {member: parts[member].replace(old, new)})
+                with self.assertRaises(ValueError):
+                    provider.verify(self.inputs, params, outputs | {'sales.xlsx': changed})
+                inputs = self.inputs | {'sales.xlsx': changed}
+                revisions = {k: sha256(v).hexdigest() for k, v in inputs.items()}
+                with self.assertRaises(ValueError):
+                    provider.render(inputs, params | {'source_revisions': revisions})
+
+    def test_cents_bounds_and_fractional_totals(self):
+        for price, quantity, expected in [('4.00', 1, '4.00'), ('4.01', 3, '12.03'),
+                                          ('1000003.99', 999999, '1000002989996.01'),
+                                          ('1000004.00', 1000000, '1000004000000.00')]:
+            with self.subTest(price=price), localcontext() as context:
+                context.prec = 2
+                inputs = template_inputs(base=20, quantity=quantity, reference=22, earlier_web=20, current_web=18)
+                params = self.params | {'approved_unit_price_usd': price,
+                                        'source_revisions': {k: sha256(v).hexdigest() for k, v in inputs.items()}}
+                provider = WorkbenchProvider(approved_unit_price_usd=price)
+                outputs = provider.render(inputs, params)
+                self.assertEqual(value(zip_parts(outputs['sales.xlsx']), SALES, 'F42'), ('D42*E42', expected))
+                if HAS_POPPLER:
+                    self.assertEqual(provider.verify(inputs, params, outputs)['total_usd'], expected)
+
+    def test_cents_require_canonical_amount_and_matching_authority(self):
+        for price in [True, None, 25.72, 21.0, Decimal('21.00'), '3.99', '1000004.01', '21', '21.0',
+                      '021.00', '21,00', '+21.00', '21.000', '21.00\n', ' 21.00', '２１.00', '2.1e1', 'NaN']:
+            with self.subTest(price=price), self.assertRaises(ValueError):
+                WorkbenchProvider(approved_unit_price_usd=price)
+            with self.subTest(request=price), self.assertRaises(ValueError):
+                self.provider.render(self.inputs, self.params | {'approved_unit_price_usd': price})
+        with self.assertRaises(ValueError):
+            self.provider.render(self.inputs, self.params | {'approved_unit_price_usd': '21.00'})
+
+    def test_cents_reject_stale_sources_approvals_and_each_old_output(self):
+        params = self.params | {'approved_unit_price_usd': '25.72'}
+        provider = WorkbenchProvider(approved_unit_price_usd='25.72')
+        outputs = provider.render(self.inputs, params)
+        stale = self.inputs | {'web-current.html': self.inputs['web-before.html']}
+        old = params | {'approved_unit_price_usd': '25.71'}
+        for inputs, request in [(stale, params), (self.inputs, old)]:
+            with self.assertRaises(ValueError):
+                provider.render(inputs, request)
+            with self.assertRaises(ValueError):
+                provider.verify(inputs, request, outputs)
+        previous = WorkbenchProvider(approved_unit_price_usd='25.71').render(self.inputs, old)
+        for name in OUTPUTS:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                provider.verify(self.inputs, params, outputs | {name: previous[name]})
 
     def test_frozen_fixture_is_deterministic_and_publishable(self):
         self.assertEqual(fixture(), (self.inputs, self.params))

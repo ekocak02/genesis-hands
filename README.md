@@ -10,7 +10,7 @@ Use this checkout directly or install a reviewed wheel in your own virtual envir
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install --no-index /path/to/genesis_hands-0.1.0-py3-none-any.whl
+.venv/bin/python -m pip install --no-index /path/to/genesis_hands-0.1.1-py3-none-any.whl
 .venv/bin/genesis-hands catalog </dev/null
 ```
 
@@ -18,7 +18,7 @@ If your Python distribution omits `ensurepip` and you have uv, use this offline 
 
 ```sh
 uv venv --offline --python /usr/bin/python3 .venv
-uv pip install --offline --no-deps --python .venv/bin/python /path/to/genesis_hands-0.1.0-py3-none-any.whl
+uv pip install --offline --no-deps --python .venv/bin/python /path/to/genesis_hands-0.1.1-py3-none-any.whl
 .venv/bin/genesis-hands catalog </dev/null
 ```
 

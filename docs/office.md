@@ -13,7 +13,20 @@ outputs = provider.render(inputs, params)
 verification = provider.verify(inputs, params, outputs)
 ```
 
-`workbench.office` version `1` consumes `sales.xlsx`, `current-offer.pdf`, `web-before.html`, and `web-current.html`. Parameters are `target`, `approved_unit_price_usd`, and `source_revisions`. The target is `Sales!C42`. The amount is an integer in USD. `source_revisions` maps every input name to its SHA-256 hex digest. The trusted application must supply the constructor price from its approval policy. The provider requires the requested amount to match that independently approved price during both rendering and verification.
+`workbench.office` version `2` consumes `sales.xlsx`, `current-offer.pdf`, `web-before.html`, and `web-current.html`. Parameters are `target`, `approved_unit_price_usd`, and `source_revisions`. The target is `Sales!C42`. The amount is in USD. `source_revisions` maps every input name to its SHA-256 hex digest. The trusted application must supply the constructor price from its approval policy. The provider requires the requested amount to match that independently approved price during both rendering and verification.
+
+Pass an integer for whole dollars or an ASCII string with exactly two fractional digits, such as `"25.72"`. Both forms accept prices from 4.00 through 1000004.00 inclusive. Floats, signs, whitespace, leading zeros, exponents and rounding are unsupported. Use the same representation in the host policy and the request. For example, `21` and `"21.00"` are distinct approvals. Integer requests retain integer receipt fields. String requests produce fixed-point strings for both amounts. Quantity remains an integer from 1 through 1000000. The largest supported total is 1000004000000.00 USD.
+
+```python
+provider = WorkbenchProvider(approved_unit_price_usd="25.72")
+params = params | {"approved_unit_price_usd": "25.72"}
+outputs = provider.render(inputs, params)
+verification = provider.verify(inputs, params, outputs)
+assert verification["unit_price_usd"] == "25.72"
+assert verification["total_usd"] == "2572.00"
+```
+
+The reviewed spreadsheet stores numeric values and keeps the original validation rule for manual whole-dollar entry in C42. Use the provider to change prices with cents. A generated sales workbook can be used as the next input after pinning its new revision. A spreadsheet editor may rewrite the package outside the supported template. Refresh reviewed provider pins and generate a new preview after upgrading.
 
 The fixture distinguishes the original workbook price, existing offer, two web observations, and the separately approved amount. The fixed surcharge is 4 USD. For an approved unit price of 21 USD, it changes C42 from 20 to 17, preserves `Sales!E42 = C42+4`, and updates the formula caches for E42, F42 and Audit!B2. It refreshes the affected point in the price chart. The calculation and audit expect 100 units and 2,100 USD for the example. Unaffected ZIP members retain equal uncompressed bytes. Unsupported or unmarked templates and requests to replace the E42 formula stop with `ValueError`.
 

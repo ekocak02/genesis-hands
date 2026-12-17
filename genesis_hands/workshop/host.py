@@ -30,7 +30,7 @@ _BUILTINS = {
         _Builtin("file.copy", "workshop-copy", "workshop.builtin", "Copy", ("bytes",)),
         _Builtin("file.sha256", "workshop-sha256", "workshop.builtin", "Checksum", ("bytes", ".txt")),
         _Builtin("document.workbench", "workbench.office", "office", "WorkbenchProvider",
-                 (".xlsx", ".pdf", ".docx", ".md"), ("approved_unit_price_usd",)),
+                 (".xlsx", ".pdf", ".docx", ".md"), ("approved_unit_price_usd",), version="2"),
         _Builtin("document.offer", "office.offer", "office", "OfferProvider", (".xlsx", ".pdf", ".docx", ".md"),
                  ("approved_unit_prices", "approved_currency")),
         _Builtin("data.orders", "csv-orders", "media", "CsvOrders", (".csv",)),
@@ -93,9 +93,9 @@ def read_policy(value):
         type(pin) is str and HEX.fullmatch(pin) for pin in pins.values()
     ),
             "invalid_request", "Invalid trusted provider options.")
-    option_types = {"allow_fixture_write": bool, "approved_unit_price_usd": int, "approved_unit_prices": dict}
+    option_types = {"allow_fixture_write": (bool,), "approved_unit_price_usd": (int, str), "approved_unit_prices": (dict,)}
     for options_row in options.values():
-        require(all(type(v) is option_types.get(key, str) for key, v in options_row.items()),
+        require(all(type(v) in option_types.get(key, (str,)) for key, v in options_row.items()),
                 "invalid_request", "Invalid trusted provider option type.")
     flags = ("allow_new", "allow_originals", "allow_candidate_tests")
     require(all(type(value.get(key, False)) is bool for key in flags)

@@ -81,11 +81,14 @@ class WorkshopTests(unittest.TestCase):
             policy = root / "host.json"
             cases = (
                 ("workbench.office", fixture, {"approved_unit_price_usd": 21}),
+                ("workbench.office", fixture, {"approved_unit_price_usd": "25.72"}),
                 ("office.offer", offer_fixture, {"approved_currency": "TRY", "approved_unit_prices": {"probe": "21.75", "setup": "102.50"}}),
             )
             for provider, make_fixture, approval in cases:
                 with self.subTest(provider=provider):
                     inputs, params = make_fixture()
+                    if provider == "workbench.office":
+                        params.update(approval)
                     for name, body in inputs.items():
                         (workspace / name).write_bytes(body)
                     request = {"key": "price", "provider": provider, "target": "offer",

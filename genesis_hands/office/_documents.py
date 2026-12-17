@@ -47,9 +47,13 @@ def make_pdf(lines):
     return pdf_bytes("\n".join(stream).encode("ascii"))
 
 
+def _usd(amount):
+    return f"{amount}.00" if type(amount) is int else str(amount)
+
+
 def offer_lines(price):
-    return ("Revised Offer", f"Unit price: {price.unit}.00 USD", f"Quantity: {price.quantity}",
-            f"Total: {price.total}.00 USD")
+    return ("Revised Offer", f"Unit price: {_usd(price.unit)} USD", f"Quantity: {price.quantity}",
+            f"Total: {_usd(price.total)} USD")
 
 
 def reference_pdf(price):
@@ -162,10 +166,10 @@ def verify_word(body, lines):
 
 def markdown_body(before, after, comparisons, revisions):
     header = ("# WORKBENCH change report\n\n"
-              f"Sales!C42 (editable base): {before.base}.00 → {after.base}.00 USD\n\n"
+              f"Sales!C42 (editable base): {_usd(before.base)} → {_usd(after.base)} USD\n\n"
               "Sales!E42 formula retained: `=C42+4`.\n\n"
-              f"Approved unit price: {after.unit}.00 USD. Quantity: {after.quantity}. Total: {after.total}.00 USD.\n\n"
+              f"Approved unit price: {_usd(after.unit)} USD. Quantity: {after.quantity}. Total: {_usd(after.total)} USD.\n\n"
               "| Observation | Unit price (USD) |\n| --- | ---: |\n")
-    rows = "".join(f"| {name} | {value}.00 |\n" for name, value in comparisons)
+    rows = "".join(f"| {name} | {_usd(value)} |\n" for name, value in comparisons)
     pins = "\n## Input revisions\n\n" + "".join(f"- `{name}` `{digest}`\n" for name, digest in sorted(revisions.items()))
     return (header + rows + pins).encode("utf-8")
