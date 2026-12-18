@@ -150,6 +150,12 @@ sandbox readiness.
 
 Review skipped tests separately. Optional desktop, browser and media checks require local runtimes. No examples require personal files or a signed-in profile.
 
+### Continuous integration
+
+The [GitHub Actions workflow](.github/workflows/check.yml) runs on pushes, pull requests and manual dispatches. Its full-profile Ubuntu 24.04 / Python 3.12 job requires all 108 synthetic test cases to pass with zero skips and runs the independent WORKBENCH gate. It provisions Poppler, GStreamer, PyAV, Pillow, the document extras, Chromium, Xvfb/TWM and Bubblewrap. It builds Senses and Cortex from pinned commits and uses the synthetic Glassbox fixtures from a pinned Guardian commit.
+
+The full suite runs with read-only checkout and fixture mounts, temporary writable storage and a private loopback network. A namespace or runtime failure fails the job. MiniVM tests exercise command construction and local monitor sockets without booting a VM. Independent Python 3.11 and 3.13 jobs use uv 0.12.19 to verify the base package offline without the optional runtime profile.
+
 The [benchmark](benchmarks/README.md) compares direct execution and HANDS with the same verification workload. When isolating Poppler on Linux, expose the matching system font cache read-only alongside the system fonts and configuration. A missing cache can lead to repeated font scans in every rendering process.
 
 [MIT license](LICENSE)

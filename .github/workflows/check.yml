@@ -1,0 +1,121 @@
+name: HANDS
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+
+jobs:
+  full-suite:
+    name: Full synthetic Linux suite (Python 3.12)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: hands
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ekocak02/genesis-guardian
+          ref: 18df8bd0dab6835d773a7443f582354df6c77ea0
+          path: guardian
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ekocak02/genesis-senses
+          ref: 13c1539a0115ff575a4c2996d77067ab752560cf
+          path: senses
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ekocak02/genesis-cortex
+          ref: 5eef707ec831b5252bc2296b3ce100fb365d00da
+          path: cortex
+          persist-credentials: false
+      - name: Provision the synthetic profile
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bubblewrap poppler-utils fonts-dejavu-core python3-venv \
+            xvfb twm xauth x11-utils xfonts-base libxtst6 python3-gi \
+            gir1.2-gtk-3.0 gir1.2-vte-2.91 gir1.2-webkit2-4.1 \
+            gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good
+
+          profile="$RUNNER_TEMP/hands-profile"
+          /usr/bin/python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+          /usr/bin/python3 -m venv "$profile/venv"
+          "$profile/venv/bin/python" -m pip install \
+            uv==0.12.19 reportlab==4.4.10 python-docx==1.2.0 lxml==6.1.1 \
+            playwright==1.58.0 av==15.1.0 Pillow==12.0.0 pypdfium2==5.15.2
+          PLAYWRIGHT_BROWSERS_PATH="$profile/browsers" \
+            "$profile/venv/bin/python" -m playwright install --with-deps --only-shell chromium
+
+          uv="$profile/venv/bin/uv"
+          for repository in senses cortex; do
+            "$uv" --offline --no-cache --no-config --no-python-downloads build --wheel \
+              --out-dir "$profile/wheels" "$GITHUB_WORKSPACE/$repository"
+          done
+          "$uv" --offline --no-cache --no-config --no-python-downloads pip install --no-deps \
+            --python "$profile/venv/bin/python" "$profile/wheels/"*.whl
+
+          mkdir "$profile/gst"
+          for plugin in coreelements wavparse audioconvert audioresample; do
+            cp "/usr/lib/x86_64-linux-gnu/gstreamer-1.0/libgst$plugin.so" "$profile/gst/"
+          done
+      - name: Run every synthetic test and the WORKBENCH gate
+        shell: bash
+        run: |
+          profile="$RUNNER_TEMP/hands-profile"
+          venv="$profile/venv"
+          shopt -s nullglob
+          browsers=("$profile/browsers/"chromium_headless_shell-*/chrome-headless-shell-linux64)
+          test "${#browsers[@]}" -eq 1
+          test -x "${browsers[0]}/chrome-headless-shell"
+          xvfb=$(readlink -f /usr/bin/Xvfb)
+          twm=$(readlink -f /usr/bin/twm)
+          test -x "$xvfb"
+          test -x "$twm"
+
+          # Use a private loopback network, temporary writable storage and read-only inputs.
+          # Bubblewrap capability failures must fail the job.
+          /usr/bin/bwrap --unshare-all --new-session --clearenv --die-with-parent --cap-drop ALL \
+            --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin \
+            --proc /proc --dev /dev --tmpfs /tmp --tmpfs /dev/shm --tmpfs /run \
+            --ro-bind /etc/fonts /etc/fonts --ro-bind /var/cache/fontconfig /var/cache/fontconfig \
+            --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
+            --ro-bind "$venv" "$venv" \
+            --ro-bind "$GITHUB_WORKSPACE/hands" /project \
+            --ro-bind "$GITHUB_WORKSPACE/guardian/examples/glassbox" /fixtures \
+            --ro-bind "${browsers[0]}" /browser --ro-bind "$profile/gst" /gst \
+            --chdir /project --setenv PATH /usr/bin:/bin --setenv HOME /tmp --setenv LANG C.UTF-8 \
+            --setenv XDG_CONFIG_HOME /tmp/config --setenv XDG_CACHE_HOME /tmp/cache \
+            --setenv PYTHONDONTWRITEBYTECODE 1 \
+            --setenv HANDS_REQUIRE_GLASSBOX 1 --setenv HANDS_GLASSBOX_FIXTURES /fixtures \
+            --setenv HANDS_GLASSBOX_CORTEX "$venv/bin/genesis-cortex" \
+            --setenv HANDS_TEST_CHROMIUM /browser/chrome-headless-shell --setenv HANDS_TEST_GST_PLUGINS /gst \
+            --setenv HANDS_ROOMS_XVFB "$xvfb" --setenv HANDS_ROOMS_WM "$twm" \
+            --setenv HANDS_ROOMS_SCRATCH /tmp -- /bin/bash -euc '
+              "$1" -IB -c "import socket; assert {name for _, name in socket.if_nameindex()} == {\"lo\"}"
+              "$1" -B tests/check_suite.py
+              "$1" -B -m examples.check_workbench
+            ' bash "$venv/bin/python"
+
+  package:
+    name: Offline package (Python ${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Provision the build tool
+        run: python -m pip install uv==0.12.19
+      - name: Verify the package offline
+        run: python -IB tests/check_package.py
