@@ -18,10 +18,14 @@ class MiniVMTest(unittest.TestCase):
             kernel, initrd, iso, a_disk, b_disk = (root / name for name in ("kernel", "initrd", "image", "a.img", "b.img"))
             for path in (kernel, initrd, iso, a_disk, b_disk):
                 path.touch()
+            # Build argv only. No host QEMU, guest boot or KVM access is needed.
+            binary = root / "qemu"
+            binary.touch()
             media = BootMedia(kernel, initrd, iso)
-            a = qemu_command(media, a_disk, root / "a", memory_mib=256)
-            b = qemu_command(media, b_disk, root / "b", memory_mib=256)
+            a = qemu_command(media, a_disk, root / "a", memory_mib=256, qemu=binary)
+            b = qemu_command(media, b_disk, root / "b", memory_mib=256, qemu=binary)
             for command in (a, b):
+                self.assertEqual(command[0], str(binary))
                 self.assertIn("pc,accel=kvm", command)
                 self.assertEqual(command[command.index("-nic") + 1], "none")
                 self.assertIn("-no-user-config", command)
@@ -42,7 +46,12 @@ class MiniVMTest(unittest.TestCase):
             (root / "a,b").touch()
             for unsafe in (root / "alias", root / "linked", root / "a,b", root / "absent"):
                 with self.subTest(path=unsafe), self.assertRaises(MachineError):
-                    qemu_command(BootMedia(original, original, original), unsafe, root / "work")
+                    qemu_command(BootMedia(original, original, original), unsafe, root / "work", qemu=original)
+            disk = root / "disk"
+            disk.touch()
+            for binary in (root / "alias", root / "a,b", root / "absent", root):
+                with self.subTest(binary=binary), self.assertRaises(MachineError):
+                    qemu_command(BootMedia(original, original, original), disk, root / "work", qemu=binary)
 
     def test_monitor_negotiates_and_ignores_events(self):
         with TemporaryDirectory() as folder:

@@ -26,7 +26,15 @@ assert verification["unit_price_usd"] == "25.72"
 assert verification["total_usd"] == "2572.00"
 ```
 
-The reviewed spreadsheet stores numeric values and keeps the original validation rule for manual whole-dollar entry in C42. Use the provider to change prices with cents. A generated sales workbook can be used as the next input after pinning its new revision. A spreadsheet editor may rewrite the package outside the supported template. Refresh reviewed provider pins and generate a new preview after upgrading.
+For arithmetic, first check the original approval against the receipt, including
+its JSON type. Both `unit_price_usd` and `total_usd` use the approval's type.
+Convert verified amounts once at the consumer boundary. For integer dollars
+multiply by 100. For canonical strings remove the decimal point and parse the
+digits as an integer. For example, `"25.72"` and `"2572.00"` yield 2572 and
+257200 cents. Reject mixed types and floats. Keep the original typed values
+for authorization and audit. This contract applies only to WORKBENCH v2.
+
+The reviewed spreadsheet stores numeric values and keeps the original validation rule for manual whole-dollar entry in C42. For example, approving `"25.72"` through the provider writes 21.72 into C42 and leaves E42 at `C42+4`. Excel manual entry in C42 still accepts only whole dollars. A generated sales workbook can be used as the next input after pinning its new revision. A spreadsheet editor may rewrite the package outside the supported template. Refresh reviewed provider pins and generate a new preview after upgrading.
 
 The fixture distinguishes the original workbook price, existing offer, two web observations, and the separately approved amount. The fixed surcharge is 4 USD. For an approved unit price of 21 USD, it changes C42 from 20 to 17, preserves `Sales!E42 = C42+4`, and updates the formula caches for E42, F42 and Audit!B2. It refreshes the affected point in the price chart. The calculation and audit expect 100 units and 2,100 USD for the example. Unaffected ZIP members retain equal uncompressed bytes. Unsupported or unmarked templates and requests to replace the E42 formula stop with `ValueError`.
 

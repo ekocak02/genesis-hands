@@ -49,6 +49,9 @@ class WorkbenchFilesTest(unittest.TestCase):
                 params = self.params | {'approved_unit_price_usd': unit}
                 outputs = provider.render(self.inputs, params)
                 book = zip_parts(outputs['sales.xlsx'])
+                rule = ET.fromstring(book[SALES]).find('.//x:dataValidation[@sqref="C42"]', NS)
+                self.assertIsNotNone(rule)
+                self.assertEqual(rule.get('type'), 'whole')
                 self.assertEqual(value(book, SALES, 'C42'), (None, base))
                 self.assertEqual(value(book, SALES, 'E42'), ('C42+4', str(unit)))
                 self.assertEqual(value(book, SALES, 'F42'), ('D42*E42', str(total)))

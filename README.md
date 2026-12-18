@@ -128,6 +128,26 @@ The HANDS core requires neither Bubblewrap (`bwrap`) nor KVM. [Workshop candidat
 python3 -m unittest discover -s tests -v
 ```
 
+To check the fixed [WORKBENCH v2](docs/office.md) profile from the checkout,
+use Linux, Python 3.11+, local renameat2 support, and executable Poppler
+tools `/usr/bin/pdftotext` and `/usr/bin/pdftoppm`.
+
+```sh
+python3 -B -m examples.check_workbench
+```
+
+The gate requires every [listed case](tests/workbench_required.txt) and all
+new tests in the same module to pass. A skip or expected failure blocks it.
+The result covers the synthetic workbook and PDF checks only. Validate
+`office.offer` and [Glassbox](docs/glassbox.md) separately.
+
+The MiniVM monitor test needs permission to bind and connect local UNIX
+sockets. Command tests build arguments with temporary files and never boot
+a VM. Workshop needs permission to create isolated namespaces with Bubblewrap
+and run the system Python inside them. A denied capability fails the relevant
+integration test. A successful Office check says nothing about host VM or
+sandbox readiness.
+
 Review skipped tests separately. Optional desktop, browser and media checks require local runtimes. No examples require personal files or a signed-in profile.
 
 The [benchmark](benchmarks/README.md) compares direct execution and HANDS with the same verification workload. When isolating Poppler on Linux, expose the matching system font cache read-only alongside the system fonts and configuration. A missing cache can lead to repeated font scans in every rendering process.
