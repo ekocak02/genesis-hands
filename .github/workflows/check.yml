@@ -36,7 +36,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            bubblewrap poppler-utils fonts-dejavu-core python3-venv \
+            apparmor bubblewrap poppler-utils fonts-dejavu-core python3-venv \
             xvfb twm xauth x11-utils xfonts-base libxtst6 python3-gi \
             gir1.2-gtk-3.0 gir1.2-vte-2.91 gir1.2-webkit2-4.1 \
             gstreamer1.0-tools gstreamer1.0-plugins-base gstreamer1.0-plugins-good
@@ -75,6 +75,29 @@ jobs:
           twm=$(readlink -f /usr/bin/twm)
           test -x "$xvfb"
           test -x "$twm"
+
+          probe_namespace() {
+            /usr/bin/bwrap --unshare-all --new-session --clearenv --die-with-parent --cap-drop ALL \
+              --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin \
+              --proc /proc --dev /dev --tmpfs /tmp -- /usr/bin/python3 -IB \
+              -c 'import socket; assert {name for _, name in socket.if_nameindex()} == {"lo"}'
+          }
+          if ! probe_namespace; then
+            # Ubuntu's restricted user namespace profile denies capabilities needed to set up loopback.
+            # Give the system Bubblewrap executable a temporary, executable-specific userns rule.
+            test "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)" = 1
+            profile_file="$profile/bwrap-ci.apparmor"
+            cat > "$profile_file" <<'APPARMOR'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          APPARMOR
+            sudo apparmor_parser --add --skip-cache "$profile_file"
+            trap 'sudo apparmor_parser --remove --skip-cache "$profile_file"; rm -f -- "$profile_file"' EXIT
+            probe_namespace
+          fi
 
           # Use a private loopback network, temporary writable storage and read-only inputs.
           # Bubblewrap capability failures must fail the job.
