@@ -191,8 +191,10 @@ def _senses_output(senses, target, verification):
 class CortexCli:
     def __init__(self, executable):
         self.executable = Path(executable).resolve(strict=True)
-        _expect(self._call("--version").strip() == "genesis-cortex 0.2.0", "Expected Cortex 0.2.0")
-        self.version = "0.2.0"
+        version = self._call("--version").strip()
+        _expect(version in ("genesis-cortex 0.2.0", "genesis-cortex 0.3.0"),
+                "Expected Cortex 0.2.0 or 0.3.0")
+        self.version = version.removeprefix("genesis-cortex ")
 
     def _call(self, *args, data=None):
         proc = subprocess.run([str(self.executable), *args], input=None if data is None else json.dumps(data),
@@ -301,7 +303,7 @@ def main():
     parser.add_argument("--fixtures", type=Path, required=True, help="Glassbox sources directory")
     parser.add_argument("--output", type=Path, required=True, help="New output directory")
     parser.add_argument("--with-senses", action="store_true")
-    parser.add_argument("--cortex", type=Path, help="Verified local Cortex 0.2.0 executable")
+    parser.add_argument("--cortex", type=Path, help="Verified local Cortex 0.2.0 or 0.3.0 executable")
     args = parser.parse_args()
     senses = None
     if args.with_senses:
