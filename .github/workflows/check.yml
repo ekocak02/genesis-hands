@@ -22,13 +22,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ekocak02/genesis-senses
-          ref: 13c1539a0115ff575a4c2996d77067ab752560cf
+          ref: 326e87de8f1077cbcbadf836c7eab35ee79dbadf
           path: senses
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ekocak02/genesis-cortex
-          ref: 5eef707ec831b5252bc2296b3ce100fb365d00da
+          ref: 70d5545988f3d46f09c37f3dbbf92b6c5f264cf1
           path: cortex
           persist-credentials: false
       - name: Provision the synthetic profile
