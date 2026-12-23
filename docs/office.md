@@ -59,6 +59,17 @@ The parameter object contains `source_revisions`, with the exact SHA-256 of `quo
 
 The outputs are `teklif.pdf` and `teklif.docx`. The PDF uses ReportLab, Turkish Unicode glyphs and a one-page item table. Word uses python-docx and an editable table. `pip install 'genesis-hands[documents]'` enables the optional Python libraries in an approved environment. The PDF generator expects local DejaVu Sans regular and bold fonts under `/usr/share/fonts/truetype/dejavu`. The provider returns a fixed-format bundle suitable for review and storage.
 
+## Free-form documents
+
+The [genesis-belge skill](../genesis_hands/skill_documents/SKILL.md) tells an agent how to write other Word, PDF and Excel files directly with python-docx, ReportLab and openpyxl. It is not a provider: there is no approval, price lock or receipt. Copy the file to `genesis-belge/SKILL.md` in your assistant's skill directory.
+
+```sh
+pip install '.[documents]' /path/to/genesis-senses
+python -m examples.documents teklif-synthetic
+```
+
+The defaults are DejaVu Sans from `/usr/share/fonts/truetype/dejavu` and the current directory. Use `--font` for another TrueType font. Checks need Poppler. Reading a value back needs Genesis Senses. Workbooks written by openpyxl hold formulas without results until a spreadsheet application calculates them.
+
 ## PDF checks and synthetic examples
 
 Both providers verify PDF text and independently inspect a Poppler page raster. WORKBENCH additionally compares the actual raster against the expected quotation and checks for visible ink on each required row. The tests include hidden white and clipped totals whose text still extracts. The reusable provider verifies the exact generated PDF objects and checks the amount region in the raster. Verification needs `/usr/bin/pdftotext` and `/usr/bin/pdftoppm`. The commands use stdin/stdout, a minimal environment and a bounded timeout. Missing tools or mismatched evidence raise `ValueError`.

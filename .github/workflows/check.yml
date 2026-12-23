@@ -46,7 +46,7 @@ jobs:
           /usr/bin/python3 -m venv "$profile/venv"
           "$profile/venv/bin/python" -m pip install \
             uv==0.12.19 reportlab==4.4.10 python-docx==1.2.0 lxml==6.1.1 \
-            playwright==1.58.0 av==15.1.0 Pillow==12.0.0 pypdfium2==5.15.2
+            playwright==1.58.0 av==15.1.0 Pillow==12.0.0 pypdfium2==5.15.2 openpyxl==3.1.5
           PLAYWRIGHT_BROWSERS_PATH="$profile/browsers" \
             "$profile/venv/bin/python" -m playwright install --with-deps --only-shell chromium
 

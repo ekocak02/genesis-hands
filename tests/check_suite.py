@@ -7,7 +7,7 @@ import unittest
 
 
 TESTS = Path(__file__).resolve().parent
-MINIMUM_REQUIRED = 109
+MINIMUM_REQUIRED = 113
 
 
 def test_ids(suite):

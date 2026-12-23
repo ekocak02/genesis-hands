@@ -90,6 +90,7 @@ Changes to originals and moves require a new host decision on the full diff. Ena
 
 - Reserve one key per logical operation. Check status after a lost response. Reconcile uncertain effects before taking further action.
 - A generated bundle is checked before publication and reread afterwards. If the second check fails, the directory may already be visible. Only release it to consumers after a verified completion receipt. Inspect unresolved outputs before recovery. A local SQLite record cannot make a remote service transactional.
+- Add `.genesis/` and `.hands/` to the `.gitignore` of a project before publishing it. GENESIS tools may keep private project records there.
 - Keep the private `.hands` directory with the workspace. It holds the journal and local recovery data, which can include earlier file contents. Respect the recovery quota. Archive deliberately when full.
 - A repeated undo returns the recorded outcome with `verification.historical=true` and `verification.read_after_write=false`. Check current paths separately if you need their present contents.
 - Inspect the recovery preview before approving it. A subsequent user edit can make an item ineligible. Check failed and unchanged counts even when some changes succeeded.
@@ -103,6 +104,7 @@ Install only the extras required by your host from a reviewed checkout. The base
 |---|---|---|
 | Files | [Engine](docs/core.md) and [folder organizer](docs/organize.md) | Scoped writes, copy, rename, archive, status and recovery |
 | Documents | [Office](docs/office.md) and [Glassbox to WORKBENCH](docs/glassbox.md) | Reviewed template with independent text and rendered PDF checks using Poppler. The documents extra enables multi-item quotations. |
+| Free-form documents | [Agent skill](genesis_hands/skill_documents/SKILL.md) and [example](examples/documents.py) | Short instructions for writing and checking Word, PDF and Excel files with the libraries in the documents extra |
 | Data and media | [Providers](docs/media.md) | Order transformation, PNG, audio, video frames and timed subtitles. The media extra supplies PyAV and Pillow. |
 | Web | [Drafts](docs/web.md) | Loopback fixture, API and optional Playwright browser. No live accounts. |
 | Workshop | [Workshop](docs/workshop.md) | Catalog, pinned providers, workflows and isolated candidate trials |
@@ -152,7 +154,7 @@ Review skipped tests separately. Optional desktop, browser and media checks requ
 
 ### Continuous integration
 
-The [GitHub Actions workflow](.github/workflows/check.yml) runs on pushes, pull requests and manual dispatches. Its full-profile Ubuntu 24.04 / Python 3.12 job requires all 109 synthetic test cases to pass with zero skips and runs the independent WORKBENCH gate. It provisions Poppler, GStreamer, PyAV, Pillow, the document extras, Chromium, Xvfb/TWM and Bubblewrap. It builds Senses and Cortex from pinned commits and uses the synthetic Glassbox fixtures from a pinned Guardian commit.
+The [GitHub Actions workflow](.github/workflows/check.yml) runs on pushes, pull requests and manual dispatches. Its full-profile Ubuntu 24.04 / Python 3.12 job requires all 113 synthetic test cases to pass with zero skips and runs the independent WORKBENCH gate. It provisions Poppler, GStreamer, PyAV, Pillow, the document extras, Chromium, Xvfb/TWM and Bubblewrap. It builds Senses and Cortex from pinned commits and uses the synthetic Glassbox fixtures from a pinned Guardian commit.
 
 The full suite runs with read-only checkout and fixture mounts, temporary writable storage and a private loopback network. A namespace or runtime failure fails the job. MiniVM tests exercise command construction and local monitor sockets without booting a VM. Independent Python 3.11 and 3.13 jobs use uv 0.12.19 to verify the base package offline without the optional runtime profile.
 

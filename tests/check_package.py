@@ -56,6 +56,8 @@ def verify_archives(wheel, sdist, root, env):
         for path in (SOURCE / "genesis_hands").rglob("*.py"):
             assert archive.read(path.relative_to(SOURCE).as_posix()) == path.read_bytes(), path
         assert archive.read("genesis_hands/workshop/SKILL.md") == (SOURCE / "SKILL.md").read_bytes()
+        documents = "genesis_hands/skill_documents/SKILL.md"
+        assert archive.read(documents) == (SOURCE / documents).read_bytes()
 
 
 def verify_install(wheel, root, env):

@@ -16,7 +16,7 @@ dependencies = []
 genesis-hands = "genesis_hands.__main__:main"
 
 [project.optional-dependencies]
-documents = ["reportlab>=4.4,<5", "python-docx>=1.2,<2"]
+documents = ["reportlab>=4.4,<5", "python-docx>=1.2,<2", "openpyxl>=3.1.5,<4"]
 browser = ["playwright>=1.49,<2"]
 media = ["av>=14,<16", "Pillow>=10,<14"]
 
