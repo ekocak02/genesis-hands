@@ -1,21 +1,25 @@
 """Run the code that the document skill shows to an agent, with synthetic data."""
 
 from decimal import Decimal
+from importlib.util import find_spec
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from docx import Document
-from genesis_senses import run
-from openpyxl import load_workbook
-
 SOURCE = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(SOURCE / "examples"))
-import documents  # noqa: E402
+READY = (all(find_spec(name) for name in ("docx", "openpyxl", "reportlab", "genesis_senses"))
+         and shutil.which("pdftotext"))
+if READY:
+    from docx import Document
+    from genesis_senses import run
+    from openpyxl import load_workbook
+    sys.path.insert(0, str(SOURCE / "examples"))
+    import documents
 
 SKILL = SOURCE / "genesis_hands/skill_documents/SKILL.md"
 
@@ -31,12 +35,7 @@ def inspect(root, name, cell):
     return answer["observations"][0]["value"]
 
 
-class DocumentSkillTests(unittest.TestCase):
-    def setUp(self):
-        temporary = TemporaryDirectory()
-        self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
-
+class SkillTextTests(unittest.TestCase):
     def test_skill_is_short_and_host_neutral(self):
         text = SKILL.read_text(encoding="utf-8")
         header, body = text.removeprefix("---\n").split("\n---\n", 1)
@@ -44,6 +43,14 @@ class DocumentSkillTests(unittest.TestCase):
         self.assertLessEqual(len(header.encode()), 250)
         self.assertLessEqual(len(body.encode()), 3072)
         self.assertNotRegex(text, r"/tools|/home|FreeHand|\bfh\b")
+
+
+@unittest.skipUnless(READY, "requires the documents extra, Senses and Poppler")
+class DocumentSkillTests(unittest.TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
 
     def test_every_code_block_runs_in_order(self):
         blocks = re.findall(r"```python\n(.*?)```", SKILL.read_text(encoding="utf-8"), re.S)
